@@ -272,6 +272,13 @@
           system = "x86_64-linux";
         };
 
+        # The NAS, laid out by disko at install.
+        vault = mkHost {
+          hostname = "vault";
+          system = "x86_64-linux";
+          extraModules = [ disko.nixosModules.disko ];
+        };
+
         # The Framework 16 laptop. Not mkHost: hosts/common is the server fleet's
         # contract (username = hostname, static addressing from lib/net.nix, SSH as
         # the only way in), and a desktop that roams on Wi-Fi fits none of it.

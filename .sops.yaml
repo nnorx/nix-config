@@ -18,6 +18,7 @@ keys:
   - &lifeline age1xyckqjvll0wrd5alqycvga0k77tpk7utln6qwv2xckjdksqppqvsh0fg80
   - &gate age18ddpgl5yw9jqp8sy5lj0p7aft7qk49fklthmh9f3zvtznp433cus52x3ja
   - &forge age1sjy4pkhpwwxy6jnhy7ctfvyh43pz6ru2mz54eqz070klvrf3y4ysnlp7gf
+  - &vault age1hctq6fskmcfajcy3ku45zs3eqy60c92g0x73dkqsh7ejyvhcaqjqmvq2we
 
 creation_rules:
   - path_regex: secrets/core4\.yaml$
@@ -45,3 +46,8 @@ creation_rules:
       - age:
           - *nick
           - *forge
+  - path_regex: secrets/vault\.yaml$
+    key_groups:
+      - age:
+          - *nick
+          - *vault
