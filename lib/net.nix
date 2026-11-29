@@ -182,6 +182,16 @@
       sshInterfaces = [ "end0" ];
     };
 
+    # The NAS, deployed by hand as gate is. `lan` is a role name, given to its
+    # one wired port by a .link file in hosts/vault.
+    vault = {
+      ip = "192.168.20.40";
+
+      iface = "lan";
+      segment = "servers";
+      sshInterfaces = [ "lan" ];
+    };
+
     # gate (CWWK N100, 4x i226) has no `ip` or `iface`, which serve
     # hosts/common's one address and gateway: it holds .1 in every segment
     # (hosts/gate/routing.nix) and routes out `wan`. The WAN port is
