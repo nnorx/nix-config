@@ -28,6 +28,7 @@ pkgs.lib.genAttrs
     "core5-dns"
     "unbound-root-zone"
     "tang"
+    "vault-unlock"
     "alerting"
     "grafana"
     "home-assistant"
