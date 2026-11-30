@@ -1,8 +1,9 @@
 # Each drive's own health, read from its SMART or NVMe health log by
 # smartctl_exporter: the critical-warning field, the SMART verdict, the spare
-# and its threshold, media errors and wear, which DriveFailing and DriveWearing
-# read (modules/alert-rules.nix). A function of the devices to read, imported
-# by the host that has them.
+# and its threshold, media errors and wear, and a SATA drive's attributes,
+# which the Drive rules read (modules/alert-rules.nix). A function of the
+# devices to read, imported by each host in net.driveHealthTargets, which the
+# collector scrapes (modules/metrics.nix).
 #
 # nixpkgs' module as it is: a dynamic user in the `disk` group, with
 # CAP_SYS_RAWIO and CAP_SYS_ADMIN for smartctl's passthrough commands and
@@ -11,10 +12,8 @@
 # after a switch, until the next boot, only a namespace (/dev/nvme0n1), which
 # `disk` can already read, is readable. Name namespaces.
 #
-# Loopback alone, as modules/blackbox.nix, since the collector scrapes itself.
-# A host other than the collector needs a listen address the collector can
-# reach and a firewall rule for it, as modules/node-exporter.nix has; the
-# assertion below holds the line until one does.
+# A listed device that is absent is not read, and DriveUnread says so; the
+# others are read as usual.
 { devices }:
 {
   lib,
@@ -23,17 +22,20 @@
   ...
 }:
 let
-  address = "127.0.0.1:${toString net.ports.smartctlExporter}";
+  host = net.hosts.${hostname};
+  collector = net.hosts.${net.metricsCollector};
+  port = net.ports.smartctlExporter;
+  # Loopback on the collector, which scrapes itself, as modules/blackbox.nix.
+  # Elsewhere the host's own address, as modules/node-exporter.nix.
+  local = hostname == net.metricsCollector;
 in
 {
   assertions = [
     {
-      assertion = hostname == net.metricsCollector;
+      assertion = lib.elem hostname net.driveHealthTargets;
       message = ''
-        ${hostname} imports modules/smartctl.nix, which listens on loopback
-        for net.metricsCollector, "${net.metricsCollector}", to scrape. A host
-        that is not the collector needs the exporter on an address the
-        collector can reach first.
+        ${hostname} imports modules/smartctl.nix but is not in
+        net.driveHealthTargets, so the collector would not scrape it.
       '';
     }
     {
@@ -51,32 +53,12 @@ in
 
   services.prometheus.exporters.smartctl = {
     enable = true;
-    listenAddress = "127.0.0.1";
-    port = net.ports.smartctlExporter;
-    inherit devices;
+    listenAddress = if local then "127.0.0.1" else host.ip;
+    inherit port devices;
   };
 
-  services.victoriametrics.prometheusConfig.scrape_configs = [
-    {
-      job_name = "smartctl";
-      static_configs = [
-        {
-          targets = [ address ];
-          labels.instance = hostname;
-        }
-      ];
-      # smartctl_device carries the drive's serial number as `serial_number`,
-      # which identifies the physical drive. In smartctl_exporter 0.14.0 no
-      # other label does: model, firmware and the device's kernel name stay.
-      # The pattern is wider than that one label, for the WWN, EUI-64, NGUID
-      # or UUID a later version might add, so that an upgrade cannot store one
-      # unnoticed.
-      metric_relabel_configs = [
-        {
-          action = "labeldrop";
-          regex = ".*(serial|wwn|eui|nguid|uuid).*";
-        }
-      ];
-    }
-  ];
+  # From the collector's address alone, as node_exporter's rule.
+  networking.firewall.extraCommands = lib.mkIf (!local) ''
+    iptables -A nixos-fw -i ${host.iface} -p tcp --dport ${toString port} -s ${collector.ip} -j nixos-fw-accept
+  '';
 }

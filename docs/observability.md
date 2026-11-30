@@ -18,7 +18,7 @@ which depends on nothing here.
 | vmalert-logs | core5 loopback | `vmalertLogs` | `modules/alerting.nix` |
 | Alertmanager | core5 loopback | `alertmanager` | `modules/alerting.nix` |
 | blackbox exporter | core5 loopback | `blackboxExporter` | `modules/blackbox.nix` |
-| smartctl_exporter | core5 loopback | `smartctlExporter` | `modules/smartctl.nix` |
+| smartctl_exporter | core5 loopback; vault's address | `smartctlExporter` | `modules/smartctl.nix` |
 | node_exporter | Each target's address; gate's servers gateway | `nodeExporter` | `modules/node-exporter.nix` |
 | Unbound exporter | core4's and lifeline's addresses | `unboundExporter` | `modules/unbound.nix` |
 | Kea exporter | gate's servers gateway | `keaExporter` | `hosts/gate/metrics.nix` |
@@ -45,10 +45,10 @@ resolver's address. To watch another host, add it to `metricsTargets` in
 
 | Job | Targets | Module |
 |---|---|---|
-| `node` | `metricsTargets`: core4, lifeline, core5, gate | `modules/node-exporter.nix` |
+| `node` | `metricsTargets`: core4, lifeline, core5, gate, vault | `modules/node-exporter.nix` |
 | `unbound` | `resolvers`: core4, lifeline | `modules/unbound.nix` |
 | `kea` | gate | `hosts/gate/metrics.nix` |
-| `smartctl` | core5's `/dev/nvme0n1` | `modules/smartctl.nix` |
+| `smartctl` | `driveHealthTargets` | `modules/smartctl.nix` |
 | `probe-resolver` | Each resolver on port 53, through AdGuard, for `net.resolverProbe` | `modules/blackbox.nix` |
 | `probe-ping` | `publicResolvers`, ICMP, out through gate | `modules/blackbox.nix` |
 | `victoriametrics`, `vmalert`, `alertmanager` | Themselves | `modules/metrics.nix`, `modules/alerting.nix` |
@@ -86,8 +86,7 @@ alert still shows as firing there: silences are Alertmanager's.
 
 - **Grafana**, at core5's address on `ports.grafana`, from trusted and servers.
 - **vmui**, for ad hoc queries: `ssh -L <port>:127.0.0.1:<port> core5` with
-  `ports.victoriaMetrics`, then `http://localhost:<port>/vmui`. vmauth passes
-  queries, series, labels, the status pages and vmui, and refuses the rest.
+  `ports.victoriaMetrics`, then `http://localhost:<port>/vmui`.
 - **The `diag` login** queries each store through its vmauth alone
   (`modules/diag-login.nix`).
 - **Admin paths** (deleting series, snapshots) take the key core5 makes at boot,
@@ -173,9 +172,10 @@ revision, root device, last upgrade and failed units.
 | `HostHot` | A thermal zone is above 75°C for 15 minutes | warning | Fleet dashboard. Airflow and load |
 | `DriveFailing` | A critical warning, a failed SMART verdict, spare under the drive's threshold, or a new media error, for 5 minutes | critical | Fleet dashboard, drive panels. Treat it as failing: check the off-box backups, then replace it |
 | `DriveWearing` | Over 80% of rated endurance used, for an hour | warning | Buy a replacement. It stays firing |
-| `DriveUnread` | smartctl_exporter has read fewer drives than it was given, for 15 minutes | warning | `journalctl -u prometheus-smartctl-exporter` on core5 |
+| `DriveSectorsFailing` | A SATA drive's bad sectors rose in a day | warning | As `DriveFailing` |
+| `DriveUnread` | Fewer drives read than listed, for 15 minutes | warning | `journalctl -u prometheus-smartctl-exporter` on the host |
 | `InterfaceErrors` | Link (not tunnel) errors in every 10 minutes for 30 | warning | Fleet dashboard, Network. Cable, port, driver |
-| `RevisionBehind` | A Pi differs from main's head for 36 hours, gate for 7 days | warning | `host-status`, for the last upgrade. On a Pi, `journalctl -u nixos-upgrade`. On gate, deploy it |
+| `RevisionBehind` | A Pi differs from main's head for 36 hours, `deployedByHand` hosts for 7 days | warning | `host-status`. On a Pi, `journalctl -u nixos-upgrade`; otherwise deploy it |
 | `RevisionCheckStale` | main's head unread for 6 hours | warning | `journalctl -u fleet-main-revision` on core5. `RevisionBehind` judges no host until it clears |
 | `WireGuardPeerSilent` | A peer has not connected in 90 days | info | Review it, or revoke it in `lib/wireguard-keys.nix` |
 | `SudoFailed` | sudo refused a password in 15 minutes | critical | Its `sudo` lines, as in Logs |

@@ -369,6 +369,22 @@
     "lifeline"
     "core5"
     "gate"
+    "vault"
+  ];
+
+  # Targets whose drives the collector also scrapes, through smartctl_exporter
+  # (modules/smartctl.nix), which each imports with its drives' names. Named
+  # here because the collector cannot see another host's imports.
+  driveHealthTargets = [
+    "core5"
+    "vault"
+  ];
+
+  # Hosts deployed by hand, which RevisionBehind gives a week rather than a
+  # night's upgrade.
+  deployedByHand = [
+    "gate"
+    "vault"
   ];
 
   # Ports forming contracts between hosts, so they cannot live in one module:
@@ -424,7 +440,8 @@
     # core5's DNS and ICMP probes, on its loopback (modules/blackbox.nix).
     blackboxExporter = 9115;
 
-    # The NVMe drive's health log, on core5's loopback (modules/smartctl.nix).
+    # Drives' health logs (modules/smartctl.nix): on the collector's loopback,
+    # and on each other driveHealthTarget's address.
     smartctlExporter = 9633;
 
     # Tang on core5 and lifeline, which gate's initrd asks to unlock its disk.

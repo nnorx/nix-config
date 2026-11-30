@@ -337,6 +337,21 @@ let
       its node_exporter (modules/unbound.nix, modules/adguardhome.nix).
     '';
   }) net.resolvers
+  # Away from the collector, smartctl_exporter binds the host's `ip`, which
+  # gate does not have.
+  ++ map (name: {
+    assertion =
+      lib.elem name net.metricsTargets && (name == net.metricsCollector || hosts.${name} ? ip);
+    message = ''
+      net.driveHealthTargets lists "${name}", which must be in
+      net.metricsTargets and be the collector or have an `ip`
+      (modules/smartctl.nix).
+    '';
+  }) net.driveHealthTargets
+  ++ map (name: {
+    assertion = hosts ? ${name};
+    message = "net.deployedByHand lists \"${name}\", which is not in net.hosts.";
+  }) net.deployedByHand
   # `metricsSegment` stands in for an `ip`, for a host that holds an address
   # on every segment. Both at once would leave two answers to where the host
   # is scraped, and the exporters bind only one of them.

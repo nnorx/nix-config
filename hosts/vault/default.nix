@@ -12,6 +12,16 @@
     ./hardware-configuration.nix
     ./disko.nix
     ./unlock.nix
+    # The system SSD and the data drives, by kernel names, which can swap
+    # between boots: the Drive rules read every drive a host has. A new drive
+    # is listed and deployed before its burn-in; one listed but absent fires
+    # DriveUnread.
+    (import ../../modules/smartctl.nix {
+      devices = [
+        "/dev/sda"
+        "/dev/sdb"
+      ];
+    })
   ];
 
   # The fleet's resolvers, as every client uses. Unlocking needs no DNS:
