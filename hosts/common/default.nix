@@ -59,6 +59,13 @@ in
     defaultGateway = net.segments.${host.segment}.gateway;
   };
 
+  assertions = lib.optional (host ? ip) {
+    assertion =
+      config.networking.nameservers != [ ]
+      || (config.services.resolved.enable && config.services.resolved.settings.Resolve.DNS or [ ] != [ ]);
+    message = "${hostname} takes a static address from lib/net.nix and no DHCP, so it must say where it resolves: the fleet's resolvers in networking.nameservers as vault does, 127.0.0.1 on a resolver, or services.resolved with Resolve.DNS as core5 does.";
+  };
+
   # Users are created before normal secrets are rendered, so the hash goes to
   # /run/secrets-for-users. If it cannot render, the account is left locked
   # and a rollback does not fix it (docs/recovery.md), so a host's recipient
