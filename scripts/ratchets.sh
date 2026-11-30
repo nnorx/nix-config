@@ -6,13 +6,15 @@
 #   shell     lines in any one shell script: `default`, or the script's own cap
 #             under `allow` while it is cut down or ported
 #   systemd   the exposure `systemd-analyze security` gives "<host>/<unit>",
-#             for each unit that listens (scripts/systemd-security.nix)
+#             for each unit that listens (scripts/systemd-security.nix). Every
+#             host but forge that enables a unit capped on any host needs its
+#             own cap, so a new host joins with its sshd.service.
 #
 # --tighten lowers each cap to the tree's measure, and drops a script's own cap
 # once it fits the default. --rev <rev> measures a commit, not the working tree.
 # RATCHETS_CAPS and RATCHETS_STAND_INS are scripts/test-ratchets-systemd.sh's.
-# RATCHETS_UNITS, preflight's, names a JSON file of the units' text, so the
-# hosts are not evaluated again.
+# RATCHETS_UNITS, preflight's, names a JSON file of each host's enabled units
+# and the capped units' text, so the hosts are not evaluated again.
 
 usage() {
   echo "usage: ratchets.sh [--rev <rev> | --tighten]" >&2
@@ -88,14 +90,24 @@ measured=$(
 # Scored in a build, since systemd-analyze writes to /tmp and /run, which the
 # sandbox keeps read-only. Off Linux there is no systemd to score with.
 units=$(content "$caps" | jq -c '.systemd // {} | keys')
+ref=git+file://$PWD
+if [[ -n $rev ]]; then ref+="?rev=$(git rev-parse --verify "$rev^{commit}")"; fi
+enabled='{}'
+if [[ -n ${RATCHETS_UNITS:-} ]]; then
+  enabled=$(jq '.enabled | del(.forge)' "$RATCHETS_UNITS")
+elif [[ $units != '[]' ]]; then
+  enabled=$(nix eval --impure --json --expr "builtins.mapAttrs (_: h: builtins.attrNames
+    (h.pkgs.lib.filterAttrs (_: u: u.enable) h.config.systemd.units))
+    (removeAttrs (builtins.getFlake \"$ref\").nixosConfigurations [ \"forge\" ])") || exit
+fi
+missing=$(jq -c --argjson e "$enabled" '. as $k | [.[] | sub("^[^/]+/"; "")] as $u
+  | [$e | to_entries[] | .key as $h | .value[] | select(IN($u[])) | "\($h)/\(.)" | select(IN($k[]) | not)]' <<<"$units")
 scores='{}'
 if [[ $units != '[]' && $(uname -s) != Linux ]]; then
   echo "ratchets: systemd exposure needs Linux, so it is not measured here"
 elif [[ $units != '[]' ]]; then
-  ref=git+file://$PWD
-  if [[ -n $rev ]]; then ref+="?rev=$(git rev-parse --verify "$rev^{commit}")"; fi
   stand_ins=${RATCHETS_STAND_INS:+standIns = \"$RATCHETS_STAND_INS\";}
-  texts=${RATCHETS_UNITS:+texts = builtins.fromJSON (builtins.readFile \"$RATCHETS_UNITS\");}
+  texts=${RATCHETS_UNITS:+texts = (builtins.fromJSON (builtins.readFile \"$RATCHETS_UNITS\")).texts;}
   out=$(nix build --impure --no-link --print-out-paths --expr \
     "import $PWD/scripts/systemd-security.nix { ref = \"$ref\"; units = builtins.fromJSON ''$units''; $stand_ins $texts }") ||
     exit
@@ -126,6 +138,7 @@ content "$caps" | jq -r --argjson m "$measured" '
      + [$c.shell.allow | keys[] | select($m.shell[.] == null) | {name: "\(.) (gone)", now: 0, cap: $c.shell.allow[.]}]
      + [$c.systemd // {} | to_entries[] | select($m.systemd[.key] != null) | {name: "\(.key) (exposure)", now: $m.systemd[.key], cap: .value}])
   | map("\(over)\(.name): \(.now), cap \(.cap)")[]'
+jq -r '.[] | "!! no cap:  \(.), though another host caps the unit"' <<<"$missing"
 
 if content "$caps" | jq -e --argjson m "$measured" '
   . as $c
@@ -135,6 +148,10 @@ if content "$caps" | jq -e --argjson m "$measured" '
     or any($m.systemd | to_entries[]; .value > $c.systemd[.key])
 ' >/dev/null; then
   echo "ratchets: over a cap. Cut the change back; raising a cap is Nick's call, made in the PR body." >&2
+  exit 1
+fi
+if [[ $missing != '[]' ]]; then
+  echo "ratchets: add each \"<host>/<unit>\" named above to the caps, at its score." >&2
   exit 1
 fi
 if ! $tighten && content "$caps" | jq -e --argjson m "$measured" '

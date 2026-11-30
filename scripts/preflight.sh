@@ -226,7 +226,7 @@ fi
 start head eval_head
 start base eval_base
 await head
-jq '.units' "$work/head.json" >"$work/units.json"
+jq '{texts: .units, enabled: (.hosts | map_values(.units | keys))}' "$work/head.json" >"$work/units.json"
 start ratchets ratchets
 await base
 base_ok=true
