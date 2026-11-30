@@ -69,7 +69,7 @@ let
     inherit instance;
   };
 
-  # A drive on core5, as modules/smartctl.nix scrapes it: by its kernel name,
+  # A drive on core5, as modules/metrics.nix scrapes it: by its kernel name,
   # with no serial number.
   drive = device: {
     job = "smartctl";
@@ -81,6 +81,14 @@ let
     inherit device;
     severity = "critical";
     summary = "${device} on core5 says it is failing: a critical warning, a failed SMART verdict, spare under its threshold, or new media errors.";
+  };
+  # A SATA drive's attribute on vault, by its id, as its raw count.
+  sectors = device: id: {
+    job = "smartctl";
+    instance = "vault";
+    inherit device;
+    attribute_id = id;
+    attribute_value_type = "raw";
   };
 
   # Kea's series for one segment's subnet and its one pool, as the exporter
@@ -750,6 +758,48 @@ let
       ];
     }
 
+    # DriveSectorsFailing: sdb reallocates two sectors at 5 minutes. sda's
+    # pending count sits at 1, and sdb's power-on hours and normalized value
+    # move, neither of which it reads.
+    {
+      interval = "1m";
+      input_series = [
+        (series "smartctl_device_attribute" (sectors "sda" "197") "1x60")
+        (series "smartctl_device_attribute" (sectors "sdb" "5") "0x5 2x55")
+        (series "smartctl_device_attribute" (
+          sectors "sdb" "5" // { attribute_value_type = "value"; }
+        ) "100x5 99x55")
+        (series "smartctl_device_attribute" (sectors "sdb" "9") "100+1x60")
+      ];
+      alert_rule_test = [
+        (expect "4m" "DriveSectorsFailing" "fleet" [ ])
+        (expect "7m" "DriveSectorsFailing" "fleet" [
+          {
+            instance = "vault";
+            device = "sdb";
+            severity = "warning";
+            summary = "sdb on vault has gained reallocated, pending or uncorrectable sectors in the last day.";
+          }
+        ])
+      ];
+    }
+    # A boot at 10 minutes swaps sda and sdb, so sda's series rises from 0 to
+    # the 8 sectors sdb's drive had reallocated. The drive with 3 pending
+    # sectors moves from sdc to sdd, a series with no past. Neither fires.
+    {
+      interval = "1m";
+      input_series = [
+        (series "smartctl_device_attribute" (sectors "sda" "5") "0x10 8x50")
+        (series "smartctl_device_attribute" (sectors "sdb" "5") "8x10 0x50")
+        (series "smartctl_device_attribute" (sectors "sdc" "197") "3x10")
+        (series "smartctl_device_attribute" (sectors "sdd" "197") "_x10 3x50")
+      ];
+      alert_rule_test = [
+        (expect "12m" "DriveSectorsFailing" "fleet" [ ])
+        (expect "40m" "DriveSectorsFailing" "fleet" [ ])
+      ];
+    }
+
     # DriveUnread: core5 watches two drives and has read both, then one stops
     # being read from 10 minutes on, as an exporter restarted into a sandbox
     # that refuses the device would. gate watches one drive and has never
@@ -864,28 +914,42 @@ let
   at = h: toString (start + h * 3600);
   atS = s: toString (start + s);
   long = [
-    # core4 runs an old revision throughout, core5 main's head, and gate the
-    # same old one, which it may do for a week.
+    # core4 runs an old revision throughout, core5 main's head, and gate and
+    # vault the same old one, which, deployed by hand, they may do for a week.
     {
       interval = "1h";
       input_series = [
-        (series "fleet_revision_info" (node "core4" // { revision = "old"; }) "1x48")
-        (series "fleet_revision_info" (node "core5" // { revision = "head"; }) "1x48")
-        (series "fleet_revision_info" (node "gate" // { revision = "old"; }) "1x48")
-        (series "fleet_main_revision_info" (node "core5" // { revision = "head"; }) "1x48")
-        (series "fleet_main_revision_checked_timestamp_seconds" (node "core5") "${at 0}+3600x48")
+        (series "fleet_revision_info" (node "core4" // { revision = "old"; }) "1x172")
+        (series "fleet_revision_info" (node "core5" // { revision = "head"; }) "1x172")
+        (series "fleet_revision_info" (node "gate" // { revision = "old"; }) "1x172")
+        (series "fleet_revision_info" (node "vault" // { revision = "old"; }) "1x172")
+        (series "fleet_main_revision_info" (node "core5" // { revision = "head"; }) "1x172")
+        (series "fleet_main_revision_checked_timestamp_seconds" (node "core5") "${at 0}+3600x172")
       ];
-      alert_rule_test = [
-        (expect "34h" "RevisionBehind" "fleet" [ ])
-        (expect "38h" "RevisionCheckStale" "fleet" [ ])
-        (expect "38h" "RevisionBehind" "fleet" [
-          {
+      alert_rule_test =
+        let
+          core4 = {
             instance = "core4";
             severity = "warning";
             summary = "core4 has not run main's head for 36 hours, so it missed a night's upgrade.";
-          }
-        ])
-      ];
+          };
+          week = instance: {
+            inherit instance;
+            severity = "warning";
+            summary = "${instance} has not run main's head for 7 days.";
+          };
+        in
+        [
+          (expect "34h" "RevisionBehind" "fleet" [ ])
+          (expect "38h" "RevisionCheckStale" "fleet" [ ])
+          (expect "38h" "RevisionBehind" "fleet" [ core4 ])
+          (expect "166h" "RevisionBehind" "fleet" [ core4 ])
+          (expect "170h" "RevisionBehind" "fleet" [
+            core4
+            (week "gate")
+            (week "vault")
+          ])
+        ];
     }
     # main's head last read 5 hours in: by 38 hours it is too old to judge by,
     # and from 11 hours that is an alert of its own.

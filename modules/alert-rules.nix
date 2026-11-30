@@ -23,6 +23,9 @@ let
   # textfile collector reports it: by the file's full path.
   routerFacts = ''node_textfile_mtime_seconds{instance="${router}", file="/run/fleet-metrics/${router}.prom"}'';
 
+  # net.deployedByHand as one regular expression, for RevisionBehind.
+  byHand = lib.concatStringsSep "|" net.deployedByHand;
+
   # How old main's head may be, in hours, and still be judged by: past it,
   # RevisionBehind stops and RevisionCheckStale says so. modules/alerting.nix
   # reads the head every 30 minutes, so this is a dozen reads failing in a row.
@@ -341,6 +344,29 @@ in
           annotations.summary = "{{ $labels.device }} on {{ $labels.instance }} has used over 80% of its rated endurance.";
         }
         {
+          # A SATA drive's reallocated (5), pending (197) and
+          # offline-uncorrectable (198) sectors, by their raw counts, risen
+          # above their lowest in the last day, as DriveFailing judges media
+          # errors. SATA kernel names can swap at boot, which moves one
+          # drive's counts onto another's series and reads there as a rise. So
+          # the host's total for the attribute must rise too, which a swap
+          # leaves alone. 5-minute steps keep the day's subquery small.
+          alert = "DriveSectorsFailing";
+          expr =
+            let
+              sectors = ''smartctl_device_attribute{attribute_id=~"5|197|198", attribute_value_type="raw"}'';
+              total = "sum by (instance, attribute_id) (${sectors})";
+            in
+            ''
+              max by (instance, device) (
+                (${sectors} > min_over_time(${sectors}[1d]))
+                  and on (instance, attribute_id) (${total} > min_over_time((${total})[1d:5m]))
+              )
+            '';
+          labels.severity = "warning";
+          annotations.summary = "{{ $labels.device }} on {{ $labels.instance }} has gained reallocated, pending or uncorrectable sectors in the last day.";
+        }
+        {
           # A drive the exporter was given but has never read publishes no
           # series at all, while the scrape still answers, so the two rules
           # above and ScrapeDown are all quiet: a sandbox that refuses the
@@ -437,14 +463,14 @@ in
             # the next upgrade is a day at most, or a little more when the
             # first night outruns cache.yml.
             {
-              hosts = ''instance!="${router}"'';
+              hosts = ''instance!~"${byHand}"'';
               for = "36h";
               why = "36 hours, so it missed a night's upgrade";
             }
-            # gate is behind after every merge until it is deployed by hand,
-            # so this is a reminder rather than a fault.
+            # A host deployed by hand is behind after every merge until it is
+            # deployed, so this is a reminder rather than a fault.
             {
-              hosts = ''instance="${router}"'';
+              hosts = ''instance=~"${byHand}"'';
               for = "7d";
               why = "7 days";
             }

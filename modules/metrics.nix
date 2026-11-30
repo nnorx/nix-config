@@ -1,9 +1,9 @@
 # The fleet's metrics store and dashboards, on the collector: VictoriaMetrics
 # scraping node_exporter on every host in net.metricsTargets, Unbound's exporter
-# on each resolver, Kea's on gate and the probes in ./blackbox.nix, and Grafana
-# in front of it, with the dashboards in ./dashboards.nix. The alerts over it
-# are in ./alerting.nix. A host's drives join from ./smartctl.nix, which the
-# host imports with their names.
+# on each resolver, smartctl_exporter (./smartctl.nix) on each of
+# net.driveHealthTargets, Kea's on gate and the probes in ./blackbox.nix, and
+# Grafana in front of it, with the dashboards in ./dashboards.nix. The alerts
+# over it are in ./alerting.nix.
 # docs/observability.md is the runbook.
 #
 # State is VictoriaMetrics' data and Grafana's database, both under /var/lib,
@@ -170,6 +170,30 @@ in
           # through each resolver's node_exporter, in the job above.
           job_name = "unbound";
           static_configs = staticConfigs net.ports.unboundExporter net.resolvers;
+        }
+        {
+          # Drives (modules/smartctl.nix), whose exporter is on loopback here.
+          job_name = "smartctl";
+          static_configs = map (name: {
+            targets = [
+              "${
+                if name == hostname then "127.0.0.1" else scrapeAddress name
+              }:${toString net.ports.smartctlExporter}"
+            ];
+            labels.instance = name;
+          }) net.driveHealthTargets;
+          # smartctl_device carries the drive's serial number as `serial_number`,
+          # which identifies the physical drive. In smartctl_exporter 0.14.0 no
+          # other label does: model, firmware and the device's kernel name stay.
+          # The pattern is wider than that one label, for the WWN, EUI-64, NGUID
+          # or UUID a later version might add, so that an upgrade cannot store one
+          # unnoticed.
+          metric_relabel_configs = [
+            {
+              action = "labeldrop";
+              regex = ".*(serial|wwn|eui|nguid|uuid).*";
+            }
+          ];
         }
         {
           # Its own ingestion and disk use.
