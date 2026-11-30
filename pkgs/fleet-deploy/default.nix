@@ -7,6 +7,7 @@
   coreutils,
   curl,
   openssh,
+  jq,
   nodejs_24,
   deployKey,
 }:
@@ -27,6 +28,7 @@ writeShellApplication {
     coreutils
     curl
     openssh
+    jq
     nodejs_24
   ];
   runtimeEnv.FLEET_DEPLOY_KEY = deployKey;

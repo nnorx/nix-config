@@ -5,17 +5,21 @@
 //   fleet-deploy [host...]                   deploy main, by default to every Pi
 //   fleet-deploy status|hold|release [host...]
 //
-// Run from a nix-config checkout. The brief is preflight's, run in a
-// temporary worktree at main. status, hold and release read the Pis from the
-// checkout as it is and touch neither GitHub nor main, so a hold works while
-// either is broken.
+// Run from a nix-config checkout. status, hold and release read the Pis from
+// the checkout as it is and touch neither GitHub nor main, so a hold works
+// while either is broken.
+//
+// The brief is preflight's, by main's scripts/preflight-eval.nix and
+// scripts/preflight-brief.jq, but of the hosts being deployed alone: main
+// passed the rest of preflight in CI. It starts as soon as the Pis are known,
+// beside every host's status and the evaluation of their systems.
 //
 // Hosts go in their nightly order, lifeline first as the canary. For each:
 //
 //   1. Its login's `status`. A held host, or one on main, is left alone.
-//   2. preflight's brief against the revision it runs. `be there`, or no
-//      brief, wants the host's name typed; anything else a y. main already
-//      staged for its next boot gets the same question, for the reboot.
+//   2. The brief against the revision it runs. `be there`, or no brief,
+//      wants the host's name typed; anything else a y. main already staged
+//      for its next boot gets the same question, for the reboot.
 //   3. Its system in the cache, waiting while cache.yml runs for main, since
 //      the upgrade substitutes or fails.
 //   4. `upgrade`, which starts the nightly unit. A staged kernel outside the
@@ -30,12 +34,11 @@
 // Each step's line ends with how long it took, and a deploy ends with a table
 // of them per host.
 
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { level } from "./brief.ts";
-import { Answers, die, Exit, Fatal, indent, run, say, step, took, type Ran } from "./proc.ts";
+import { Answers, die, Exit, Fatal, indent, killAll, run, say, step, took, type Ran } from "./proc.ts";
 
 const USAGE = "usage: fleet-deploy [host...] | fleet-deploy status|hold|release [host...]\n";
 const REPO = "https://github.com/nnorx/nix-config";
@@ -65,6 +68,8 @@ let root = "";
 let tmp = "";
 let main = "";
 let pis: Record<string, Pi> = {};
+let deploying: string[] = [];
+let toplevels: Promise<{ hosts?: Record<string, Pi>; err: string }> = Promise.resolve({ err: "" });
 
 const since = (t: number) => performance.now() - t;
 const short = (rev: string) => rev.slice(0, 12);
@@ -116,52 +121,144 @@ function agent(seconds: number, host: string, verb: string, out: Parameters<type
   );
 }
 
-/** Every host in a flake that upgrades itself, with the facts named, each a Nix binding over its config `c`. */
-async function hostsOf(flake: string, facts: string): Promise<Record<string, Pi>> {
+/**
+ * Every host in a flake that upgrades itself, or those of them named, with
+ * the facts named, each a Nix binding over its config `c`. No hosts when it
+ * did not evaluate, with nix's error.
+ */
+async function evalHosts(flake: string, facts: string, only?: string[]): Promise<{ hosts?: Record<string, Pi>; err: string }> {
+  const pick = only ? `builtins.intersectAttrs { ${only.map((h) => `${JSON.stringify(h)} = null;`).join(" ")} }` : "";
   const apply = `
-    cs: builtins.mapAttrs (_: c: { ${facts} }) (builtins.removeAttrs cs
-      (builtins.filter (n: !cs.\${n}.config.system.autoUpgrade.enable) (builtins.attrNames cs)))
+    cs: builtins.mapAttrs (_: c: { ${facts} }) (${pick} (builtins.removeAttrs cs
+      (builtins.filter (n: !cs.\${n}.config.system.autoUpgrade.enable) (builtins.attrNames cs))))
   `;
   const r = await run("nix", ["eval", "--json", "--accept-flake-config", `${flake}#nixosConfigurations`, "--apply", apply], {
     err: "keep",
   });
   try {
-    if (r.status === 0) return JSON.parse(r.stdout) as Record<string, Pi>;
+    if (r.status === 0) return { hosts: JSON.parse(r.stdout) as Record<string, Pi>, err: "" };
   } catch {
     // As a failed evaluation.
   }
-  process.stderr.write(r.stderr);
+  return { err: r.stderr };
+}
+
+async function hostsOf(flake: string, facts: string): Promise<Record<string, Pi>> {
+  const r = await evalHosts(flake, facts);
+  if (r.hosts) return r.hosts;
+  process.stderr.write(r.err);
   die(`could not evaluate ${flake}`);
 }
 
 // --- The brief ---------------------------------------------------------------
 
-/**
- * preflight's JSON brief for main against a revision, made once per revision,
- * in a worktree at main so the brief's rules are main's. A failed run leaves
- * no file, so the next host on that revision runs it again.
- */
-async function brief(rev: string): Promise<string | undefined> {
-  const json = join(tmp, `brief-${rev}.json`);
-  if (nonEmpty(json)) return json;
-  const tree = join(tmp, "main");
-  if (!existsSync(tree)) await run("git", ["-C", root, "worktree", "add", "--quiet", "--detach", tree, main], { out: "show" });
-  step(`brief: what main changes against ${short(rev)} (a few minutes)`);
-  const r = await run("nix", ["run", ".#preflight", "--", "--base", rev, "--head", main, "--flake-check", "skip", "--json", json], {
-    cwd: tree,
-    out: "show",
-  });
-  if (r.status === 0 && nonEmpty(json)) return json;
-  rmSync(json, { force: true });
-  return undefined;
+interface Brief {
+  /** The brief, as preflight's --json writes it. */
+  json?: string;
+  /** What went wrong: nix's or jq's error, or the base not evaluating. */
+  err?: string;
 }
 
-function nonEmpty(file: string): boolean {
-  try {
-    return statSync(file).size > 0;
-  } catch {
-    return false;
+const flakeAt = (rev: string) => `git+file://${root}?rev=${rev}`;
+
+// Each started once, and again only after a host has been told it failed.
+const sides = new Map<string, { p: Promise<Ran>; failed?: boolean }>();
+const briefs = new Map<string, Promise<Brief>>();
+let program: Promise<string | undefined> | undefined;
+
+/** main's scripts/preflight-eval.nix at a revision, for the hosts named, or every host. */
+function side(rev: string, names: string[] | null): Promise<Ran> {
+  const k = `${rev} ${names?.join(" ") ?? "*"}`;
+  const had = sides.get(k);
+  if (had) return had.p;
+  const only = names ? `hosts = [ ${names.map((n) => JSON.stringify(n)).join(" ")} ]; ` : "";
+  const expr = `import "\${builtins.getFlake "${flakeAt(main)}"}/scripts/preflight-eval.nix" { ref = "${flakeAt(rev)}"; ${only}}`;
+  const s: { p: Promise<Ran>; failed?: boolean } = {
+    p: run("nix", ["eval", "--impure", "--json", "--expr", expr], { err: "keep" }).then((r) => {
+      s.failed = r.status !== 0;
+      return r;
+    }),
+  };
+  sides.set(k, s);
+  return s.p;
+}
+
+/** main's scripts/preflight-brief.jq, as a file. */
+function briefProgram(): Promise<string | undefined> {
+  program ??= run("git", ["-C", root, "show", `${main}:scripts/preflight-brief.jq`], { err: "none" }).then((r) => {
+    if (r.status !== 0) return undefined;
+    const file = join(tmp, "preflight-brief.jq");
+    writeFileSync(file, r.stdout);
+    return file;
+  });
+  return program;
+}
+
+/**
+ * main against a revision, as preflight.sh briefs it, but for the hosts being
+ * deployed. preflight's addressing finding weighs the hosts that upgrade
+ * themselves against those deployed by hand, so a change to lib/net.nix
+ * briefs every host. No package versions: fleet-deploy shows the level alone.
+ */
+async function makeBrief(rev: string): Promise<Brief> {
+  const diff = await run("git", ["-C", root, "diff", "--name-only", rev, main], { err: "keep" });
+  if (diff.status !== 0) return { err: diff.stderr };
+  const files = diff.stdout.split("\n").filter(Boolean);
+  const names = files.includes("lib/net.nix") ? null : deploying;
+  const [jq, head, base] = await Promise.all([briefProgram(), side(main, names), side(rev, names)]);
+  if (!jq) return { err: `main has no scripts/preflight-brief.jq` };
+  if (head.status !== 0) return { err: head.stderr };
+  // As in preflight.sh: a base that does not evaluate makes the brief unknown.
+  const ok = base.status === 0;
+  const input = join(tmp, `brief-input-${rev}.json`);
+  writeFileSync(
+    input,
+    `{"head": ${head.stdout}, "base": ${ok ? base.stdout : '{"hosts": {}, "homes": {}}'}, "ok": ${ok},
+      "files": ${JSON.stringify(files)}, "versions": {}, "rev": "${short(rev)}"}`,
+  );
+  const r = await run("jq", ["-r", "--arg", "format", "json", "-f", jq, input], { err: "keep" });
+  if (r.status !== 0) return { err: r.stderr };
+  const json = join(tmp, `brief-${rev}.json`);
+  writeFileSync(json, r.stdout);
+  return { json, err: ok ? undefined : base.stderr };
+}
+
+/** The brief for a revision, started at most once at a time. */
+function briefFor(rev: string): Promise<Brief> {
+  let p = briefs.get(rev);
+  if (!p) {
+    p = makeBrief(rev).catch((e: unknown) => ({ err: String(e) }));
+    briefs.set(rev, p);
   }
+  return p;
+}
+
+/** A commit on main, which a dirty tree's or a branch's revision is not. */
+async function onMain(rev: string): Promise<boolean> {
+  return /^[0-9a-f]{40}$/.test(rev) && (await run("git", ["-C", root, "merge-base", "--is-ancestor", rev, main], { err: "none" })).status === 0;
+}
+
+/** nix's error without its warnings, and its end, where the reason is. */
+function tail(err: string): string {
+  return err
+    .split("\n")
+    .filter((l) => l && !l.startsWith("warning:"))
+    .slice(-15)
+    .join("\n");
+}
+
+/**
+ * Every host's status, asked at once, to start the briefs for the revisions
+ * they run before their turn. Each host's own turn asks again.
+ */
+async function prefetch(hosts: string[]): Promise<void> {
+  await Promise.all(
+    hosts.map(async (h) => {
+      const s = await agent(60, h, "status", { err: "none" });
+      const rev = get("revision", s.stdout);
+      if (s.status === 0 && get("hold", s.stdout) !== "yes" && rev !== main && (await onMain(rev))) void briefFor(rev);
+    }),
+  );
 }
 
 /** Briefs main for a host and asks, wanting its name typed for `be there` or no brief. */
@@ -170,19 +267,22 @@ async function goAhead(row: Row, rev: string, question: string): Promise<boolean
   const t = performance.now();
   let word = host;
   let line: string;
-  // A revision off main, a dirty tree's or a branch's, has nothing to brief against.
-  const onMain =
-    /^[0-9a-f]{40}$/.test(rev) && (await run("git", ["-C", root, "merge-base", "--is-ancestor", rev, main], { err: "none" })).status === 0;
-  if (!onMain) {
+  if (!(await onMain(rev))) {
     line = `!! ${host} runs ${short(rev)}, which is not a commit on main, so there is no brief for it.`;
   } else {
-    const json = await brief(rev);
-    if (json) {
-      const lvl = level(host, json);
+    const p = briefFor(rev);
+    const b = await p;
+    if (b.err) indent(tail(b.err));
+    if (b.json) {
+      if (b.err) say(`!! ${short(rev)} did not evaluate, so what main changes is unknown.`);
+      const lvl = level(host, b.json);
       line = `   the brief for ${host}: ${lvl}`;
       if (lvl !== "be there") word = "";
     } else {
-      line = `!! preflight failed above, so what main changes on ${host} is unknown.`;
+      // The next host on this revision tries again.
+      if (briefs.get(rev) === p) briefs.delete(rev);
+      for (const [k, s] of sides) if (s.failed) sides.delete(k);
+      line = `!! the brief failed above, so what main changes on ${host} is unknown.`;
     }
   }
   row.ms.brief = since(t);
@@ -370,7 +470,12 @@ async function deploy(host: string): Promise<void> {
   }
 
   t = performance.now();
-  await waitForCache(host, pis[host]?.toplevel ?? "");
+  const tops = await toplevels;
+  if (!tops.hosts) {
+    process.stderr.write(tops.err);
+    die(`could not evaluate github:nnorx/nix-config/${main}`);
+  }
+  await waitForCache(host, tops.hosts[host]?.toplevel ?? "");
   row.ms.cache = since(t);
   say(`   ${host}'s system is in the cache (${took(row.ms.cache)})`);
 
@@ -459,7 +564,6 @@ async function fleetDeploy(argv: string[]): Promise<void> {
       `github:nnorx/nix-config/${main}`,
       `
     at = c.config.system.autoUpgrade.dates;
-    toplevel = c.config.system.build.toplevel.outPath;
     window = c.config.system.autoUpgrade.rebootWindow;
     tz = c.config.time.timeZone;`,
     );
@@ -473,6 +577,15 @@ async function fleetDeploy(argv: string[]): Promise<void> {
     if (!order.includes(h)) die(`${h} has no deploy login; only the Pis do (${order.join(" ")}). gate is deployed by hand.`);
   }
   const hosts = asked.length ? order.filter((h) => asked.includes(h)) : order;
+
+  if (verb === "deploy") {
+    deploying = hosts;
+    // The toplevels are most of evaluating main and wanted only at the cache
+    // step, so they run beside the brief, whose side for main every revision
+    // shares.
+    toplevels = evalHosts(`github:nnorx/nix-config/${main}`, "toplevel = c.config.system.build.toplevel.outPath;", hosts);
+    void side(main, hosts);
+  }
 
   // Loaded once, so the logins never stop to ask for its passphrase; BatchMode
   // then makes anything else that would prompt a refusal rather than a hang.
@@ -492,16 +605,15 @@ async function fleetDeploy(argv: string[]): Promise<void> {
   }
 
   say(`main is ${short(main)}; deploying it to ${hosts.join(" ")}, one at a time (evaluated in ${took(since(t))})`);
+  void prefetch(hosts);
   for (const host of hosts) await deploy(host);
   step("done");
   table("");
 }
 
 function cleanup(): void {
+  killAll();
   if (!tmp) return;
-  if (existsSync(join(tmp, "main"))) {
-    spawnSync("git", ["-C", root, "worktree", "remove", "--force", join(tmp, "main")], { stdio: "ignore" });
-  }
   rmSync(tmp, { recursive: true, force: true });
   tmp = "";
 }
