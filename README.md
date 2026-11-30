@@ -78,7 +78,7 @@ modules/
   firewall.nix         Default-deny. SSH scoped per interface, never globally
   ssh.nix              Key-only auth, modern crypto
   fail2ban.nix         Brute-force protection
-  deploy-guard.nix     Automatic rollback for reboots that go wrong (gate only)
+  deploy-guard.nix     Automatic rollback for reboots that go wrong (gate, vault)
   net-assertions.nix   Consistency checks for lib/net.nix
   sops-assertions.nix  Every declared secret is in its host's sops file
   baseline.nix         Nix settings, caches, sysctl hardening, gc, journald

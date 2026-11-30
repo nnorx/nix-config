@@ -76,3 +76,6 @@ changing, and after a change to Tang:
 | `systemctl stop tangd.socket` on core5 | Unlocks through lifeline |
 | The same on lifeline, core5 started | Unlocks through core5 |
 | Both stopped | The prompt waits; starting either unlocks it |
+
+A boot-path `nrs` goes behind `deploy-guard arm`, as on gate
+([recovery.md](recovery.md#deploy-guard)).

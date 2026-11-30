@@ -37,11 +37,13 @@ An arm lasts until `confirm`, the rollback, or six hours, so a reboot during the
 countdown, a power cut included, starts it again. `disarm` ends one abandoned
 after a failed `nrb`.
 
-It is on gate only, not fleet-wide: the Pis are a card-pull away from recovery,
-and gate is the host where an unreachable box means the house has no router. It
-covers "boots, but is unreachable", which is the likely failure for networking
+It is on gate and vault, not fleet-wide: the Pis are a card-pull away from
+recovery, gate is the host where an unreachable box means the house has no
+router, and vault has no console without a graphics card fitted. It covers
+"boots, but is unreachable", which is the likely failure for networking
 changes. It cannot help if the system does not boot far enough to start
-services.
+services, as when vault's Tang unlock breaks; its
+[drills](vault.md#unlocking) cover that.
 
 ## Picking an older generation
 

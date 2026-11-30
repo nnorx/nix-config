@@ -40,7 +40,7 @@ let
       allowReboot = c.system.autoUpgrade.allowReboot;
       upgradeAt = c.system.autoUpgrade.dates;
       rebootWindow = c.system.autoUpgrade.rebootWindow;
-      # Where risky deploys go behind modules/deploy-guard.nix (gate).
+      # Where risky deploys go behind modules/deploy-guard.nix.
       deployGuard = c.systemd.services ? deploy-guard;
 
       # The three paths nixpkgs' auto-upgrade compares with the booted system
