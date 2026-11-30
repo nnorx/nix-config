@@ -12,6 +12,7 @@
     ./hardware-configuration.nix
     ./disko.nix
     ./unlock.nix
+    ../../modules/deploy-guard.nix
     # The system SSD and the data drives, by kernel names, which can swap
     # between boots: the Drive rules read every drive a host has. A new drive
     # is listed and deployed before its burn-in; one listed but absent fires
