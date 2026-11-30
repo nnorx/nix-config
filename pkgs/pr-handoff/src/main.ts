@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { die, Exit, Fatal, maybe, must, mustShow, onPath, page, say, shown, tryRun, Tty } from "./proc.ts";
 import { bold, dim, rule, yellow } from "../../night-shift/src/style.ts";
-import { checkCommits, type Flag, type Handoff, lfsconfigMoved, plain, readHandoff, show, showFlags, watched } from "./review.ts";
+import { checkCommits, type Flag, type Handoff, lfsconfigMoved, plain, readHandoff, show, showChecks, showFlags, watched } from "./review.ts";
 
 const USAGE = `usage: pr-handoff [--base <branch>] [--force-with-lease]
            push this branch and open its PR, or update the open one
@@ -234,9 +234,7 @@ async function merge(dir: string, args: string[]): Promise<void> {
   say(rule(`Squash-merge #${n} · ${branch} → ${base}`));
   say();
   say(bold("Checks"));
-  const flags: Flag[] = [];
-  if (shown("gh", "pr", "checks", n!) !== 0) flags.push({ what: "Not every check has passed.", lines: [] });
-  flags.push(...show(h, "Subject"));
+  const flags = [...showChecks(n!), ...show(h, "Subject")];
   showFlags(flags);
   say();
   // GitHub's diff of the PR, which is what merges, whatever is checked out here.

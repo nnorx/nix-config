@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { bold, dim, green, gutter, yellow } from "../../night-shift/src/style.ts";
+import { bold, dim, green, gutter, red, yellow } from "../../night-shift/src/style.ts";
 import { die, maybe, must, say, tryRun } from "./proc.ts";
 
 // What the review shows before anything is published: the PR is public, and
@@ -109,6 +109,57 @@ export function checkCommits(range: string): Flag[] {
     .filter(Boolean)
     .flatMap((c) => addresses(must("git", "show", "-s", "--format=%B", c)).map((hit) => `${c.slice(0, 7)}:${hit}`));
   return hits.length ? [{ what: "These commit message lines look like an IP or MAC address:", lines: hits }] : [];
+}
+
+// What plain refuses, as code points, and tab and newline, as a check is one
+// line.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+
+/** text with each control character written as \xHH, never raw. */
+export function visible(text: string): string {
+  return text.replace(CONTROL, (ch) => `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`);
+}
+
+const MARK = new Map<string, (s: string) => string>([
+  ["pass", (s) => green(`✓ ${s}`)],
+  ["skipping", (s) => dim(`- ${s}`)],
+  ["pending", (s) => yellow(`• ${s}`)],
+]);
+
+/**
+ * The PR's checks, a line each. Their names come from workflow files, which
+ * the branch can change, so they are read as data and shown escaped rather
+ * than printed as gh prints them. Asked for JSON, gh exits 0 whatever the
+ * checks say, so whether they passed is each one's bucket.
+ */
+export function showChecks(pr: string): Flag[] {
+  const r = spawnSync("gh", ["pr", "checks", pr, "--json", "name,workflow,bucket"], { stdio: ["ignore", "pipe", "pipe"] });
+  let checks: unknown;
+  try {
+    checks = r.status === 0 ? JSON.parse(r.stdout.toString("utf8")) : [];
+  } catch {
+    checks = [];
+  }
+  if (!Array.isArray(checks) || !checks.length) {
+    const said = (r.stderr ?? "").toString("utf8").trim();
+    return [{ what: "gh listed no checks:", lines: said ? said.split("\n").map(visible) : [] }];
+  }
+  let control = false;
+  let unpassed = false;
+  for (const c of checks as (Record<string, unknown> | null)[]) {
+    const field = (key: string) => String(c?.[key] ?? "");
+    const label = field("workflow") ? `${field("workflow")} / ${field("name")}` : field("name");
+    const bucket = field("bucket");
+    const shown = visible(label);
+    if (shown !== label) control = true;
+    if (bucket !== "pass" && bucket !== "skipping") unpassed = true;
+    const mark = MARK.get(bucket) ?? ((s: string) => red(`✗ ${s}`));
+    say(`   ${mark(shown)}  ${dim(visible(bucket))}`);
+  }
+  const flags: Flag[] = [];
+  if (unpassed) flags.push({ what: "Not every check has passed.", lines: [] });
+  if (control) flags.push({ what: "A check name has a control character, shown escaped.", lines: [] });
+  return flags;
 }
 
 /** Every flag together, last before the question, so none scrolls away. */
