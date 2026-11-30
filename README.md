@@ -13,11 +13,12 @@ addressing.
 | **core4** | Raspberry Pi 4 (8GB) | 192.168.20.32 | AdGuard Home + Unbound, node_exporter, DNS metrics |
 | **lifeline** | Raspberry Pi 4 | 192.168.20.11 | AdGuard Home + Unbound, node_exporter, DNS metrics. An independent second DNS path |
 | **core5** | Raspberry Pi 5, NVMe | 192.168.20.49 | Home Assistant, UniFi controller, the metrics store, alerting and Grafana, Docker |
+| **vault** | Ryzen desktop, SATA SSD | 192.168.20.40 | The NAS. Its disk unlocks through Tang on core5 or lifeline; deployed by hand |
 
 ```
    internet ── modem ── gate ─┬─ lan1 ── wired machine        (untagged trusted)
                               │
-                              └─ lan0 ── Flex switch ─┬─ core4, lifeline, core5
+                              └─ lan0 ── Flex switch ─┬─ core4, lifeline, core5, vault
                                   802.1Q trunk        └─ U7 Pro ── tagged SSIDs
                                   untagged = servers
 ```
@@ -103,6 +104,7 @@ scripts/               What the apps run
 | [unifi.md](docs/unifi.md) | Controller, backups, adopting and re-adopting devices |
 | [home-assistant.md](docs/home-assistant.md) | First run, phones, adding integrations, upgrades |
 | [laptop.md](docs/laptop.md) | Installing forge, enabling Secure Boot, preparing for Windows |
+| [vault.md](docs/vault.md) | The NAS: firmware, install, Tang binding and drills |
 | [observability.md](docs/observability.md) | The metrics and alerting stack: what runs, access, and what to do when an alert fires |
 | [night-shift.md](docs/night-shift.md) | Agents on forge, and in a sandbox on the work Mac, working issues queued in Linear |
 | [privacy.md](docs/privacy.md) | What leaves the house, per host and service, and what keeps it narrow |
