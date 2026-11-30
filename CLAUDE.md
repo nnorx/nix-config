@@ -46,17 +46,14 @@ before changing it.
   nix path-info --store https://nnorx-nix-config.cachix.org "$p"
   ```
 
-  A `nix build --dry-run` lists hundreds of derivations "to build" even then.
   The Pis' upgrade passes `always-allow-substitutes`, which NixOS's own
   generated files need (`modules/baseline.nix`), but the daemon ignores that
   option from anyone but a trusted user, and on forge only root is.
 - Every commit changes every host's toplevel, through
   `system.configurationRevision`, so preflight compares toplevels with the
-  revision pinned (`scripts/preflight-eval.nix`). Its brief is how a PR says
-  whether merging changes the Pis, and CI writes the same brief to the run's
-  summary. If you build such a comparison by hand, use `git+file://$PWD`:
-  `path:$PWD` fails in the sandbox, on the placeholders it mounts in
-  `.claude/`.
+  revision pinned (`scripts/preflight-eval.nix`). If you build such a
+  comparison by hand, use `git+file://$PWD`: `path:$PWD` fails in the sandbox,
+  on the placeholders it mounts in `.claude/`.
 
 ## Invariants
 
@@ -78,6 +75,11 @@ before changing it.
   published, for Nick to paste into Linear. `pr-handoff` pushes every commit
   on a branch, not only the squash, so wording that reached a commit means
   rewriting the branch before it is published.
+- Agents can write anything in a checkout and its `.git`, refs included. A
+  tool running as Nick outside the sandbox (pr-handoff, fleet-deploy, the
+  night shift's dispatcher) opens those files only as regular files, never
+  through links, takes commit ids from origin, not local refs, and refuses
+  control characters in text it shows.
 - Secrets are Nick's to read and write. The sandbox denies the sops age key
   (`lib/claude-sandbox.nix`), so `sops` fails here by design; do not work
   around it.
@@ -160,11 +162,10 @@ unreachable, and never write "unreachable" into a handoff on that alone.
 fleet-ssh uses no agent, so it works after a reboot with nobody there.
 `fleet-ssh <host> host-status` is the first question to ask a host: its
 running revision, root device, last upgrade and failed units
-(`modules/host-status.nix`). Nick's `fleet-status` asks every host at once,
-but it calls fleet-ssh itself, so it reaches nothing from the sandbox.
-Away from home, with one of forge's tunnel profiles up (`/sys/class/net/wg-home`
-exists), gate is `gate-vpn`: `gate` is its home address, which the tunnel
-does not carry. The servers keep their names either way.
+(`modules/host-status.nix`). Away from home, with one of forge's tunnel
+profiles up (`/sys/class/net/wg-home` exists), gate is `gate-vpn`: `gate` is
+its home address, which the tunnel does not carry. The servers keep their
+names either way.
 
 - On forge, Nick can try a branch before merging with `hms`, which builds the
   local checkout.
