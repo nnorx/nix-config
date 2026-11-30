@@ -102,8 +102,10 @@ jobs:
   # cache.yml fails, and the Pis, which only substitute, fail their nightly
   # upgrade until a fix is merged.
   #
-  # /etc holds every systemd unit and so every service script. On the arm
-  # runner for the Pis, natively, as cache.yml does.
+  # /etc holds every systemd unit and so every service script. Each leg
+  # builds every host of its runner's system, natively, as cache.yml does
+  # for the Pis, so a new host is covered without editing this file. forge
+  # builds itself and stays out.
   #
   # Pull requests only: on main, cache.yml builds the whole toplevels. Unlike
   # cache.yml, a superseded run is worth nothing here, since nothing is
@@ -115,9 +117,9 @@ jobs:
       matrix:
         include:
           - runner: ubuntu-24.04-arm
-            hosts: core4 lifeline core5
+            system: aarch64-linux
           - runner: ubuntu-latest
-            hosts: gate
+            system: x86_64-linux
     runs-on: ${{ matrix.runner }}
     # Generous for a job that usually takes minutes: a flake.lock bump moves
     # every host's packages at once. A run that reaches it says the bump is
@@ -139,11 +141,14 @@ jobs:
       - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
           name: nnorx-nix-config
-      - run: |
-          args=()
-          for h in ${{ matrix.hosts }}; do
-            args+=(".#nixosConfigurations.$h.config.system.build.etc")
-          done
+      - env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          hosts=$(nix eval --json --accept-flake-config .#nixosConfigurations --apply \
+            "cs: builtins.filter (n: n != \"forge\" && (builtins.getAttr n cs).pkgs.stdenv.hostPlatform.system == \"$SYSTEM\") (builtins.attrNames cs)")
+          echo "Building /etc for $SYSTEM: $hosts"
+          mapfile -t args < <(jq -r '.[] | ".#nixosConfigurations.\(.).config.system.build.etc"' <<<"$hosts")
+          (( ${#args[@]} > 0 ))
           # For the Pis' leg, on the command line as in cache.yml.
           nix build --no-link --print-build-logs --accept-flake-config \
             --extra-substituters https://nixos-raspberrypi.cachix.org \
