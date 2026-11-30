@@ -36,8 +36,7 @@ From forge against the recovery ISO, as laptop.md's steps 1, 2 and 7, with
 - The SSD's `/dev/disk/by-path` name, checked against `lsblk`, goes in
   `hosts/vault/disko.nix`. disko formats every disk it declares, so the data
   drives are not in it.
-- The passphrase is words, since it is typed at a US-layout console. forge's
-  zsh reads it with `read -rs 'p?LUKS passphrase: '`.
+- The passphrase is words, since it is typed at a US-layout console.
 - First boot is on switch port 4: type the passphrase and log in as `vault`
   at once. Then bind it to Tang and back up the header.
 

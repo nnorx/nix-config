@@ -100,9 +100,9 @@ the machine's hardware config back into this repo.
    ```bash
    key=/dev/shm/forge-luks.key               # NOT under $dir; see below
    (umask 077
-    read -rsp 'LUKS passphrase: ' p; echo
-    read -rsp 'Again: ' q; echo
-    [ "$p" = "$q" ] && printf '%s' "$p" > "$key" && echo saved || echo 'MISMATCH, not saved')
+    printf 'LUKS passphrase: '; IFS= read -rs p; echo
+    printf 'Again: '; IFS= read -rs q; echo
+    [ -n "$p" ] && [ "$p" = "$q" ] && printf '%s' "$p" > "$key" && echo saved || echo 'not saved')
    git add -A
    nix run github:nix-community/nixos-anywhere -- \
      --flake .#forge \
