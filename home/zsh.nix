@@ -8,7 +8,9 @@
   programs.zsh = {
     enable = true;
 
-    # Use shared aliases from shell-common.nix
+    # Pasted runbook lines carry inline comments; read them as bash does.
+    setOptions = [ "INTERACTIVE_COMMENTS" ];
+
     shellAliases = config.shell-common.aliases;
 
     # Zsh-specific history settings
