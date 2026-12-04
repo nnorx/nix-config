@@ -29,6 +29,7 @@ pkgs.lib.genAttrs
     "unbound-root-zone"
     "tang"
     "vault-unlock"
+    "vault-array"
     "alerting"
     "grafana"
     "home-assistant"
