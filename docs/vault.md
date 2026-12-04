@@ -79,3 +79,51 @@ changing, and after a change to Tang:
 
 A boot-path `nrs` goes behind `deploy-guard arm`, as on gate
 ([recovery.md](recovery.md#deploy-guard)).
+
+## The array
+
+Two drives, partitions `array-a` and `array-b`, LUKS2 under one btrfs
+raid1, unlocked by `/var/lib/nas-keys/array.key` or, in a second slot, the
+system disk's passphrase.
+
+**Making it**, as root, before the first `nrs` with `array.nix`:
+
+```zsh
+install -d -m 0700 /var/lib/nas-keys
+dd if=/dev/urandom of=/var/lib/nas-keys/array.key bs=4096 count=1 status=none
+chmod 0400 /var/lib/nas-keys/array.key
+```
+
+For each drive, `<m>` its label (`luksAddKey` asks for the passphrase;
+the header goes to the password manager):
+
+```zsh
+printf 'label: gpt\nname=<m>\n' | sfdisk /dev/<disk>
+cryptsetup luksFormat --key-file /var/lib/nas-keys/array.key /dev/disk/by-partlabel/<m>
+cryptsetup luksAddKey --key-file /var/lib/nas-keys/array.key /dev/disk/by-partlabel/<m>
+cryptsetup open --key-file /var/lib/nas-keys/array.key /dev/disk/by-partlabel/<m> <m>
+cryptsetup luksHeaderBackup /dev/disk/by-partlabel/<m> --header-backup-file /root/<m>.header
+```
+
+```zsh
+mkfs.btrfs -L array -d raid1 -m raid1 /dev/mapper/array-a /dev/mapper/array-b
+mount --mkdir /dev/mapper/array-a /mnt/array
+btrfs subvolume create /mnt/array/{photos,drive,music,phones,backups,snapshots}
+umount /mnt/array
+```
+
+**A drive fails**: the array stays unmounted. Order the new drive before
+writing to one copy, and disconnect the failed one. Make the new one as
+above under the failed one's label (`<new>`), opening it alone; `<ok>`, the
+survivor, is open from boot:
+
+```zsh
+mount --mkdir -o degraded /dev/mapper/<ok> /mnt/array
+btrfs filesystem show /mnt/array
+btrfs replace start -B <missing id> /dev/mapper/<new> /mnt/array
+btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft /mnt/array
+btrfs scrub start -B /mnt/array
+umount /mnt/array
+```
+
+Then reboot: every `/srv` mount comes back.

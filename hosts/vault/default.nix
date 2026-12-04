@@ -1,6 +1,6 @@
 # The NAS: a Ryzen desktop tower with no integrated graphics, the system on a
-# SATA SSD, and data drives that join later as a btrfs raid1 array made by
-# hand. Deployed by hand with `nrs`, as gate is.
+# SATA SSD, and two data drives in a btrfs raid1 array (array.nix). Deployed
+# by hand with `nrs`, as gate is.
 {
   pkgs,
   hostname,
@@ -12,6 +12,7 @@
     ./hardware-configuration.nix
     ./disko.nix
     ./unlock.nix
+    ./array.nix
     ../../modules/deploy-guard.nix
     # The system SSD and the data drives, by kernel names, which can swap
     # between boots: the Drive rules read every drive a host has. A new drive
