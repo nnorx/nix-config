@@ -46,9 +46,9 @@ before changing it.
   nix path-info --store https://nnorx-nix-config.cachix.org "$p"
   ```
 
-  The Pis' upgrade passes `always-allow-substitutes`, which NixOS's own
-  generated files need (`modules/baseline.nix`), but the daemon ignores that
-  option from anyone but a trusted user, and on forge only root is.
+  A `nix build --dry-run` lists derivations "to build" even then: the daemon
+  takes the Pis' `always-allow-substitutes` (`modules/baseline.nix`) from
+  trusted users alone, and on forge only root is.
 - Every commit changes every host's toplevel, through
   `system.configurationRevision`, so preflight compares toplevels with the
   revision pinned (`scripts/preflight-eval.nix`). If you build such a
