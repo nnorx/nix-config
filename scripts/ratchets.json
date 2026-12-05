@@ -7,7 +7,7 @@
   "shell": {
     "default": 300,
     "allow": {
-      "tests/fleet-deploy/run.sh": 373,
+      "tests/fleet-deploy/run.sh": 333,
       "home/agents-status.sh": 413
     }
   },

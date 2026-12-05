@@ -149,12 +149,12 @@ sudo nixos-rebuild switch --flake github:nnorx/nix-config#core4 --accept-flake-c
 To deploy main to the Pis by day rather than waiting for the night, run
 `fleet-deploy` from a checkout on an admin machine
 ([`pkgs/fleet-deploy/`](pkgs/fleet-deploy/)). It goes through each Pi's
-deploy login. It first shows one table of every host, with preflight's brief
+deploy login. It shows a table of every host, with preflight's brief
 against what each runs, and asks once: `y`, each host's name where the brief
 says `be there`, and `reboot` for a new kernel outside the reboot window. Then
-it needs nobody: lifeline first, then the rest at once, each waiting for
-`cache.yml` to push main and starting the nightly upgrade. A host that does
-not end on main starts nothing more.
+it needs nobody: lifeline, then the rest at once, each waiting for
+`cache.yml` to push main and starting the nightly upgrade. A host not ending
+on main starts nothing more.
 
 ```bash
 fleet-deploy                  # every Pi; or name them: fleet-deploy core5
