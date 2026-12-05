@@ -49,3 +49,17 @@ export function level(host: string, file: string): string {
     return "be there";
   }
 }
+
+/**
+ * Whether the brief has main reboot the host, for a new kernel, initrd or
+ * modules, or undefined when it does not say.
+ */
+export function reboots(host: string, file: string): boolean | undefined {
+  try {
+    const b: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (idx(idx(b, "verdict"), "level") === "unknown") return undefined;
+    return each(or(() => idx(idx(idx(b, "hosts"), host), "findings"), [])).some((f) => idx(f, "area") === "reboot");
+  } catch {
+    return undefined;
+  }
+}

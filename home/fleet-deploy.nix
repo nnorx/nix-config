@@ -1,6 +1,6 @@
-# fleet-deploy deploys main to the Pis by day, one at a time, through each
-# Pi's deploy login (modules/deploy-agent.nix): preflight's brief against what
-# the host runs, a confirmation, a wait for cache.yml, the upgrade, and the
+# fleet-deploy deploys main to the Pis by day, through each Pi's deploy login
+# (modules/deploy-agent.nix): preflight's brief against what each host runs,
+# one confirmation for all of them, a wait for cache.yml, the upgrade, and the
 # reboot a staged kernel needs. pkgs/fleet-deploy/ has the steps.
 #
 # Linux only, like ./ssh.nix, since the admin machines are, and its logins go

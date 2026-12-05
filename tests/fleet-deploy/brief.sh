@@ -1,11 +1,13 @@
 # run.sh's cases for the brief, sourced after its helpers.
 
+# A y takes the others, and the canary is the first of them.
 t_be_there_needs_name() {
   brief "be there"
-  run <<<$'y\ny\ny'
+  run <<<y
   expect_status 0
   expect_upgrades core4 core5
-  expect_out "skipped."
+  expect_out "core4, the canary"
+  grep -qE '^ +lifeline +skipped' "$c/out" || fail "lifeline not skipped"
 }
 
 t_be_there_typed() {
@@ -30,15 +32,15 @@ t_off_main_needs_name() {
   [[ $(evals) == 1 && $(main_evals) == 1 ]] || fail "briefed a revision not on main"
 }
 
-# A failed brief wants the name typed, and is made again for the next host.
-t_failed_brief_not_reused() {
+# A failed brief wants every name typed, and is made once for the plan.
+t_failed_brief_needs_names() {
   touch "$c/eval-fails"
-  run lifeline core4 <<<$'y\ny'
+  run lifeline core4 <<<y
   expect_status 0
   expect_upgrades
   expect_out "stand-in evaluation failed"
-  expect_out "the brief failed above"
-  [[ $(main_evals) == 2 ]] || fail "main not evaluated again for core4"
+  expect_out "the brief failed"
+  [[ $(main_evals) == 1 ]] || fail "main evaluated $(main_evals) times"
 }
 
 # The base not evaluating makes the brief unknown, as in preflight.
@@ -46,7 +48,7 @@ t_base_fails_is_be_there() {
   touch "$c/base-fails"
   run lifeline <<<"y"
   expect_upgrades
-  expect_out "the brief for lifeline: be there"
+  expect_out "the brief: be there"
 }
 
 # Only the hosts deployed are evaluated, so no home configs either.
@@ -66,5 +68,5 @@ t_unreadable_brief_is_be_there() {
   echo 'not json' >"$c/brief.json"
   run lifeline <<<"y"
   expect_upgrades
-  expect_out "the brief for lifeline: be there"
+  expect_out "the brief: be there"
 }
