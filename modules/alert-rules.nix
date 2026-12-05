@@ -274,19 +274,33 @@ in
           # lifeline's 59 GB root, predicted each full in under 3 days. So the
           # trend counts only on a filesystem already over half full, as in
           # node_exporter's own mixin.
+          #
+          # A btrfs filesystem is mounted once per subvolume, every mount the
+          # same size, so it is judged once by device, named as crypttab names
+          # it. The array's mounts report /dev/dm-N, which node_exporter's
+          # device-mapper info names; the kernel name stands in without it.
           alert = "DiskFilling";
-          expr = ''
-            max by (instance, mountpoint) (
-              1 - node_filesystem_avail_bytes{mountpoint!="/nix/store"} / node_filesystem_size_bytes{mountpoint!="/nix/store"} > 0.85
-              or (
-                predict_linear(node_filesystem_avail_bytes{mountpoint!="/nix/store", fstype!="tmpfs"}[6h], 3 * 86400) < 0
-                and 1 - node_filesystem_avail_bytes / node_filesystem_size_bytes > 0.5
-              )
-            )
-          '';
+          expr =
+            let
+              filling = fs: ''
+                1 - node_filesystem_avail_bytes{${fs}} / node_filesystem_size_bytes{${fs}} > 0.85
+                or (
+                  predict_linear(node_filesystem_avail_bytes{${fs}, fstype!="tmpfs"}[6h], 3 * 86400) < 0
+                  and 1 - node_filesystem_avail_bytes / node_filesystem_size_bytes > 0.5
+                )'';
+              btrfs = ''label_replace(${filling ''fstype="btrfs"''}, "device", "$1", "device", "/dev/(?:mapper/)?(.+)")'';
+              mapper = "node_disk_device_mapper_info";
+            in
+            ''
+              max by (instance, mountpoint) (${filling ''mountpoint!="/nix/store", fstype!="btrfs"''})
+                or max by (instance, device) (
+                  label_replace(${btrfs} * on (instance, device) group_left (name) ${mapper}, "device", "$1", "name", "(.+)")
+                    or (${btrfs} unless on (instance, device) ${mapper})
+                )
+            '';
           for = "1h";
           labels.severity = "warning";
-          annotations.summary = "{{ $labels.mountpoint }} on {{ $labels.instance }} is over 85% full, or at its rate will be full within 3 days.";
+          annotations.summary = "{{ if $labels.mountpoint }}{{ $labels.mountpoint }} on {{ $labels.instance }}{{ else }}The btrfs filesystem on {{ $labels.device }}, on {{ $labels.instance }},{{ end }} is over 85% full, or at its rate will be full within 3 days.";
         }
         {
           # node_exporter has no trip points, so one figure: 75°C, under the
@@ -388,6 +402,62 @@ in
           annotations.summary = "smartctl_exporter on {{ $labels.instance }} has not read every drive it watches, so their health is unknown.";
         }
         {
+          # vault's array, from fleet-btrfs (hosts/vault/array.nix): not
+          # mounted where it belongs, or a member missing from the filesystem,
+          # which a degraded mount by hand still is until the replace is done.
+          # 5 minutes is the script's interval, past a boot's mounts.
+          alert = "ArrayDegraded";
+          expr = ''
+            max by (instance) (fleet_array_mounted) == 0
+              or min by (instance) (fleet_array_device_present) == 0
+          '';
+          for = "5m";
+          labels.severity = "critical";
+          annotations.summary = "The array on {{ $labels.instance }} is not mounted, or a drive is missing from it.";
+        }
+        {
+          # Any of a member's error counters risen above its lowest in the
+          # hour, as DriveFailing judges media errors. A replaced drive's
+          # counters start again at 0, under its label.
+          alert = "ArrayErrors";
+          expr = ''
+            max by (instance, device) (fleet_array_device_errors > min_over_time(fleet_array_device_errors[1h]))
+          '';
+          labels.severity = "warning";
+          annotations.summary = "{{ $labels.device }} in the array on {{ $labels.instance }} has counted new read, write, flush, checksum or generation errors in the last hour.";
+        }
+        {
+          # fleet-btrfs failing leaves array.prom as it last was, and after a
+          # boot there is none: the two rules above then see nothing change.
+          # Three runs missed, or no file in the day since one, with
+          # node_exporter answering. A boot writes it within 2 minutes.
+          alert = "ArrayStateStale";
+          expr =
+            let
+              written = ''node_textfile_mtime_seconds{file="/run/fleet-metrics/array.prom"}'';
+            in
+            ''
+              time() - max by (instance) (${written}) > 900
+                or (
+                  max by (instance) (present_over_time(${written}[1d]))
+                    and on (instance) max by (instance) (up{job="node"}) == 1
+                    unless on (instance) ${written}
+                )
+            '';
+          for = "5m";
+          labels.severity = "warning";
+          annotations.summary = "The array's state on {{ $labels.instance }} has not been written for 15 minutes, so ArrayDegraded and ArrayErrors see nothing change.";
+        }
+        {
+          # A Tang server whose keys no longer match the binding, as after a
+          # reinstall: vault unlocks through the other alone. One that did
+          # not answer has no verdict, and HostDown speaks for it.
+          alert = "TangBindingStale";
+          expr = "max by (instance, server) (fleet_tang_binding_current) == 0";
+          labels.severity = "warning";
+          annotations.summary = "{{ $labels.instance }}'s disk binding no longer matches {{ $labels.server }}'s Tang keys, so it unlocks through the other server alone.";
+        }
+        {
           # Frames that arrived damaged or could not be sent, which a healthy
           # link does not count. Not drops, which count ordinary things such
           # as frames for a protocol nothing here speaks. Every interface on
@@ -477,7 +547,7 @@ in
           ];
     }
     {
-      # Hourly, since it reads 90 days of samples.
+      # Hourly, since each rule reads weeks of samples.
       name = "reminders";
       interval = "1h";
       rules = [
@@ -495,6 +565,23 @@ in
           '';
           labels.severity = "info";
           annotations.summary = "WireGuard peer {{ $labels.peer }} has not connected in 90 days. Review it, or revoke it (lib/wireguard-keys.nix).";
+        }
+        {
+          # The latest end of a completed scrub in 40 days, which may itself
+          # be older: the status file keeps the last scrub alone, so one
+          # canceled since is read past. Or none, once fleet-btrfs has
+          # written for the whole window.
+          alert = "ScrubStale";
+          expr =
+            let
+              completed = ''max by (instance) (max_over_time(fleet_array_scrub_last_end_timestamp_seconds{result="completed"}[40d]))'';
+            in
+            ''
+              time() - ${completed} > 40 * 86400
+                or (max by (instance) (present_over_time(fleet_array_mounted[1d] offset 39d)) unless on (instance) ${completed})
+            '';
+          labels.severity = "warning";
+          annotations.summary = "The array on {{ $labels.instance }} has had no completed scrub in 40 days.";
         }
       ];
     }

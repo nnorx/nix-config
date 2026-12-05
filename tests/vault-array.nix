@@ -3,7 +3,8 @@
 # root mounts, every subvolume mounts, and only vault's user reaches the
 # shared ones. btrbk snapshots and prunes, and the scrub runs. With a drive
 # gone, vault boots with the array unmounted and neither runs, and the
-# runbook's replace onto a new drive brings it back whole.
+# runbook's replace onto a new drive brings it back whole. fleet-btrfs
+# reports each state as ArrayDegraded and ScrubStale read it.
 { ... }:
 let
   shared = [
@@ -71,6 +72,14 @@ in
             f"cryptsetup open --key-file {key} {part} {member}",
         )
 
+    def state():
+        vault.succeed("systemctl start fleet-btrfs.service")
+        return vault.succeed("cat /run/fleet-metrics/array.prom")
+
+    def present(text, a, b):
+        assert f'fleet_array_device_present{{device="array-a"}} {a}' in text, text
+        assert f'fleet_array_device_present{{device="array-b"}} {b}' in text, text
+
     with subtest("make the array"):
         vault.succeed(
             f"dd if=/dev/urandom of={key} bs=4096 count=1 status=none",
@@ -92,6 +101,15 @@ in
             vault.succeed(f"findmnt /srv/{name}")
         vault.succeed("btrfs filesystem df /srv/music | grep 'Data, RAID1'")
         vault.succeed("echo -n supersecret | cryptsetup open --test-passphrase /dev/disk/by-partlabel/array-a -")
+
+    with subtest("fleet-btrfs: mounted, both present, each one's counters"):
+        s = state()
+        assert "fleet_array_mounted 1" in s, s
+        present(s, 1, 1)
+        for m in ("array-a", "array-b"):
+            for kind in ("write_io", "read_io", "flush_io", "corruption", "generation"):
+                assert f'fleet_array_device_errors{{device="{m}",kind="{kind}"}} 0' in s, s
+        assert "scrub" not in s, s
 
     with subtest("vault's user writes the shared subvolumes; diag reads nothing"):
         for name in "${toString shared}".split():
@@ -126,6 +144,7 @@ in
         vault.wait_until_fails("systemctl is-active btrfs-scrub-srv-top.service", timeout=60)
         assert vault.succeed("systemctl show -P Result btrfs-scrub-srv-top.service").strip() == "success"
         vault.succeed("btrfs scrub status /srv/top | grep -q 'no errors found'")
+        assert 'fleet_array_scrub_last_end_timestamp_seconds{result="completed"}' in state()
 
     with subtest("a drive gone: vault boots, the array stays unmounted, nothing runs on it"):
         vault.succeed("sfdisk -q --part-label /dev/vdc 1 gone")
@@ -140,21 +159,33 @@ in
         for unit in ("btrbk", "btrfs-scrub-srv-top"):
             assert vault.succeed(f"systemctl show -P ExecMainStartTimestampMonotonic {unit}.service").strip() == "0"
         vault.fail("find /srv/top /srv/snapshots -mindepth 1 | grep -q .")
+        # From the survivor and the root, not /srv: the scrub still shows.
+        s = state()
+        assert "fleet_array_mounted 0" in s, s
+        present(s, 1, 0)
+        assert "fleet_array_device_errors" not in s, s
+        assert '{result="completed"}' in s, s
 
     with subtest("the runbook's replace onto a new drive: whole again"):
         make("vdd", "array-b")
         vault.succeed("mount --mkdir -o degraded /dev/mapper/array-a /mnt/array")
         vault.succeed("btrfs filesystem show /mnt/array | grep -qi missing")
+        # The new drive is open under its label, but not yet in the array.
+        present(state(), 1, 0)
         # array-b was the second device made, so its id is 2.
         vault.succeed(
             "btrfs replace start -B 2 /dev/mapper/array-b /mnt/array",
             "btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft /mnt/array",
             "btrfs scrub start -B /mnt/array",
-            "umount /mnt/array",
         )
+        present(state(), 1, 1)
+        vault.succeed("umount /mnt/array")
         reboot()
         vault.wait_for_unit("array-modes.service")
         vault.fail("btrfs filesystem show /srv/music | grep -qi missing")
         assert vault.succeed("cat /srv/music/f").strip() == "x"
+        s = state()
+        assert "fleet_array_mounted 1" in s, s
+        present(s, 1, 1)
   '';
 }
