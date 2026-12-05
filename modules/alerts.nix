@@ -7,6 +7,8 @@
 #                          alerts from there, which covers what no failure
 #                          hook can: a timer that never fires, a host that is
 #                          off, or core5 itself being the thing that is down.
+#   fleetAlerts.success    Units whose success also pushes, for a job run by
+#                          hand that someone waits on.
 #
 # The automatic upgrade adds itself to both wherever it is enabled, and every
 # offbox-push job adds itself (modules/offbox-push.nix). Until this existed,
@@ -14,8 +16,8 @@
 #
 # Both services are hosted, deliberately: an alert that depends on the house
 # being up cannot report the house being down. What leaves the host is the
-# host's name, the unit's name and the word "failed". No log lines, which can
-# carry addresses this repo keeps private.
+# host's name, the unit's name and the word "failed" or "finished". No log
+# lines, which can carry addresses this repo keeps private.
 #
 # Secrets, per host, in secrets/<host>.yaml:
 #
@@ -48,6 +50,7 @@ let
   upgrade = lib.optional config.system.autoUpgrade.enable "nixos-upgrade";
   failure = lib.unique (cfg.failure ++ upgrade);
   heartbeat = lib.unique (cfg.heartbeat ++ upgrade);
+  inherit (cfg) success;
 
   # A misspelt name, or one with `.service`, would otherwise define an empty
   # stub unit that carries the hook while the real unit goes uncovered.
@@ -104,6 +107,12 @@ let
       -d "$unit failed on ${hostname}. journalctl -u $unit there has the details."
   '';
 
+  finished = post "alert-finished" ''
+    post "$(<"$CREDENTIALS_DIRECTORY/ntfy-url")" \
+      -H "Title: ${hostname}: $unit finished" -H "Tags: white_check_mark" \
+      -d "$unit finished on ${hostname}."
+  '';
+
   ping = post "alert-heartbeat" ''
     post "https://hc-ping.com/$(<"$CREDENTIALS_DIRECTORY/healthchecks-ping-key")/${hostname}-$unit?create=1"
   '';
@@ -132,6 +141,11 @@ in
       default = [ ];
       description = "Service names, without .service, that ping healthchecks.io on success.";
     };
+    success = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Service names, without .service, whose success sends a notification.";
+    };
   };
 
   config = lib.mkMerge [
@@ -142,12 +156,19 @@ in
           fleetAlerts on ${hostname} names "${unit}", which is not a service
           with an ExecStart. Use the service's name without `.service`.
         '';
-      }) (lib.unique (failure ++ heartbeat));
+      }) (lib.unique (failure ++ heartbeat ++ success));
     }
 
-    (lib.mkIf (failure != [ ]) {
+    (lib.mkIf (failure != [ ] || success != [ ]) {
       sops.secrets.ntfy-url = { };
+    })
+
+    (lib.mkIf (failure != [ ]) {
       systemd.services."alert-notify@" = service "Notify that %i failed" notify "ntfy-url";
+    })
+
+    (lib.mkIf (success != [ ]) {
+      systemd.services."alert-finished@" = service "Notify that %i finished" finished "ntfy-url";
     })
 
     (lib.mkIf (heartbeat != [ ]) {
@@ -161,6 +182,7 @@ in
       systemd.services = lib.mkMerge (
         map (unit: { ${unit}.onFailure = [ "alert-notify@%n.service" ]; }) failure
         ++ map (unit: { ${unit}.onSuccess = [ "alert-heartbeat@%n.service" ]; }) heartbeat
+        ++ map (unit: { ${unit}.onSuccess = [ "alert-finished@%n.service" ]; }) success
       );
     }
   ];

@@ -138,3 +138,51 @@ Then reboot: every `/srv` mount comes back.
 Both use `/srv/top`, the volume's top level, so neither runs with the array
 unmounted. As root, `btrfs scrub status /srv/top` shows the last scrub, and
 `cp -a --reflink=auto` restores from a snapshot.
+
+## Offsite drives
+
+Two USB drives, `offsite-a` and `offsite-b`, rotated, one always offsite.
+Plugging one in runs `offsite-drive@<label>` (offsite.nix), and ntfy says
+when it has finished: unplug it, and swap them over. Plug in once vault is
+up: a drive there at boot can take a kernel name that smartctl's exporter
+watches.
+
+**The keys**, once, as root. The password goes to the password manager too
+(keys.md):
+
+```zsh
+dd if=/dev/urandom of=/var/lib/nas-keys/offsite.key bs=4096 count=1 status=none
+chmod 0400 /var/lib/nas-keys/offsite.key
+(umask 077; head -c 32 /dev/urandom | base64 > /var/lib/nas-keys/restic-drive.password)
+```
+
+**Preparing a drive**, `<d>` its label, `<disk>` the one `lsblk -d -o
+NAME,SIZE,TRAN,MODEL` shows as `usb`. Without a PASSED from `smartctl -H`
+(or `-d sat`), every run refuses it. `luksFormat` asks for the drive's
+passphrase, which goes to the password manager:
+
+```zsh
+smartctl -H /dev/<disk>
+printf 'label: gpt\nname=<d>\n' | sfdisk /dev/<disk>
+udevadm settle
+cryptsetup luksFormat --label <d> /dev/disk/by-partlabel/<d>
+cryptsetup luksAddKey /dev/disk/by-partlabel/<d> /var/lib/nas-keys/offsite.key
+cryptsetup open --key-file /var/lib/nas-keys/offsite.key /dev/disk/by-partlabel/<d> <d>
+mkfs.ext4 /dev/mapper/<d>
+mount --mkdir /dev/mapper/<d> /mnt/<d>
+restic init -r /mnt/<d>/restic --password-file /var/lib/nas-keys/restic-drive.password
+umount /mnt/<d>
+cryptsetup close <d>
+```
+
+Then unplug it and plug it back in. The first run copies everything.
+
+**Restoring**, on any Linux machine, with the passphrase and the password.
+Each subvolume is at `/run/offsite/source/<subvolume>` in the snapshots:
+
+```zsh
+cryptsetup open --readonly /dev/disk/by-label/<d> <d>
+mount --mkdir -o ro /dev/mapper/<d> /mnt/<d>
+restic -r /mnt/<d>/restic --no-lock snapshots
+restic -r /mnt/<d>/restic --no-lock restore latest --include /run/offsite/source/<subvolume> --target <dir>
+```

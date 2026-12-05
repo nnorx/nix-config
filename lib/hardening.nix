@@ -12,6 +12,7 @@
 #   hosts/gate/govee.nix       smcroute
 #   hosts/gate/metrics.nix     gate's WAN lease, WireGuard and exit tunnel
 #   hosts/gate/trusted-clients.nix  devices new to trusted, from Kea's leases
+#   hosts/vault/offsite.nix    the offsite drives' last backups
 #
 # Each merges this into its serviceConfig with `//` and keeps its own settings,
 # and its reasons for them, beside it. Plain data rather than a module, so a

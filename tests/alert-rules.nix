@@ -1097,6 +1097,13 @@ let
     severity = "warning";
     summary = "The array on vault has had no completed scrub in 40 days.";
   };
+  offsite =
+    drive: series "fleet_offsite_last_success_timestamp_seconds" (node "vault" // { inherit drive; });
+  noneRecent = {
+    instance = "vault";
+    severity = "warning";
+    summary = "No offsite drive has taken a backup from vault in 35 days.";
+  };
   long = [
     # core4 runs an old revision throughout, core5 main's head, and gate and
     # vault the same old one, which, deployed by hand, they may do for a week.
@@ -1201,6 +1208,54 @@ let
       alert_rule_test = [
         (expect "930h" "ScrubStale" "reminders" [ ])
         (expect "940h" "ScrubStale" "reminders" [ scrubStale ])
+      ];
+    }
+
+    # BackupStale: offsite-a took its last backup at the start, offsite-b at
+    # 300 hours. The newest is 35 days old at 1140 hours, offsite-a's own 70
+    # days at 1680.
+    {
+      interval = "1h";
+      input_series = [
+        (series "fleet_array_mounted" (node "vault") "1x1700")
+        (offsite "offsite-a" "${at 0}x1700")
+        (offsite "offsite-b" "_x300 ${at 300}x1400")
+      ];
+      alert_rule_test = [
+        (expect "1130h" "BackupStale" "reminders" [ ])
+        (expect "1150h" "BackupStale" "reminders" [ noneRecent ])
+        (expect "1690h" "BackupStale" "reminders" [
+          noneRecent
+          {
+            instance = "vault";
+            drive = "offsite-a";
+            severity = "warning";
+            summary = "Offsite drive offsite-a has taken no backup from vault in 70 days.";
+          }
+        ])
+      ];
+    }
+    # Each drive every 30 days, 15 days apart: quiet throughout.
+    {
+      interval = "1h";
+      input_series = [
+        (series "fleet_array_mounted" (node "vault") "1x1700")
+        (offsite "offsite-a" "${at 0}x719 ${at 720}x719 ${at 1440}x300")
+        (offsite "offsite-b" "_x360 ${at 360}x719 ${at 1080}x660")
+      ];
+      alert_rule_test = [
+        (expect "1000h" "BackupStale" "reminders" [ ])
+        (expect "1700h" "BackupStale" "reminders" [ ])
+      ];
+    }
+    # No drive has ever taken a backup: the array has been up 35 days at 840
+    # hours.
+    {
+      interval = "1h";
+      input_series = [ (series "fleet_array_mounted" (node "vault") "1x900") ];
+      alert_rule_test = [
+        (expect "830h" "BackupStale" "reminders" [ ])
+        (expect "850h" "BackupStale" "reminders" [ noneRecent ])
       ];
     }
 

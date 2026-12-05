@@ -30,6 +30,7 @@ pkgs.lib.genAttrs
     "tang"
     "vault-unlock"
     "vault-array"
+    "vault-offsite"
     "alerting"
     "grafana"
     "home-assistant"

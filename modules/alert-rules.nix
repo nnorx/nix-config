@@ -583,6 +583,24 @@ in
           labels.severity = "warning";
           annotations.summary = "The array on {{ $labels.instance }} has had no completed scrub in 40 days.";
         }
+        {
+          # The offsite drives (hosts/vault/offsite.nix), swapped monthly: the
+          # newest backup across them past 35 days is a missed swap, and one
+          # drive's own past 70, a drive that missed its turn. Or none at all
+          # once the array has been up 35 days.
+          alert = "BackupStale";
+          expr =
+            let
+              newest = "max by (instance) (fleet_offsite_last_success_timestamp_seconds)";
+            in
+            ''
+              time() - ${newest} > 35 * 86400
+                or time() - max by (instance, drive) (fleet_offsite_last_success_timestamp_seconds) > 70 * 86400
+                or (max by (instance) (present_over_time(fleet_array_mounted[1d] offset 35d)) unless on (instance) ${newest})
+            '';
+          labels.severity = "warning";
+          annotations.summary = "{{ if $labels.drive }}Offsite drive {{ $labels.drive }} has taken no backup from {{ $labels.instance }} in 70 days.{{ else }}No offsite drive has taken a backup from {{ $labels.instance }} in 35 days.{{ end }}";
+        }
       ];
     }
   ];
