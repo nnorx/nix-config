@@ -2,7 +2,7 @@
 # through Tang on core5 and lifeline (modules/tang.nix), with a binding of
 # threshold one: either server unlocks it; with neither, the console prompt
 # waits, and a server arriving later still unlocks it; the passphrase works
-# throughout.
+# throughout. A daily check says per server whether the binding still matches.
 #
 # The disk is a second image, formatted and bound in a first boot, then made
 # the root of a specialisation that every later boot starts.
@@ -142,5 +142,27 @@ in
           boot()
           vault.send_console("supersecret\n")
           unlocked()
+
+      def binding():
+          vault.succeed("systemctl start fleet-tang-binding.service")
+          return vault.succeed("cat /run/fleet-metrics/tang.prom")
+
+      with subtest("the binding, per server: current, stale after new keys, unanswered"):
+          tang(core5, True)
+          tang(lifeline, True)
+          boot()
+          vault.wait_for_unit("multi-user.target")
+          s = binding()
+          for server in ("core5", "lifeline"):
+              assert f'fleet_tang_binding_current{{server="{server}"}} 1' in s, s
+          # As a reinstall would: tangd makes new keys at the next request.
+          lifeline.succeed("rm /var/lib/private/tang/*.jwk")
+          s = binding()
+          assert 'fleet_tang_binding_current{server="lifeline"} 0' in s, s
+          assert 'fleet_tang_binding_current{server="core5"} 1' in s, s
+          tang(core5, False)
+          s = binding()
+          assert 'fleet_tang_binding_answered{server="core5"} 0' in s, s
+          assert 'fleet_tang_binding_current{server="core5"}' not in s, s
     '';
 }

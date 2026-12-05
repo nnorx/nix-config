@@ -91,6 +91,24 @@ let
     attribute_value_type = "raw";
   };
 
+  # vault's textfile series: an array member by its crypttab name, a Tang
+  # server by its host's.
+  vaultDevice = device: node "vault" // { inherit device; };
+  tangServer = server: node "vault" // { inherit server; };
+  arrayDegraded = {
+    instance = "vault";
+    severity = "critical";
+    summary = "The array on vault is not mounted, or a drive is missing from it.";
+  };
+  arrayState = node "vault" // {
+    file = "/run/fleet-metrics/array.prom";
+  };
+  arrayStateStale = {
+    instance = "vault";
+    severity = "warning";
+    summary = "The array's state on vault has not been written for 15 minutes, so ArrayDegraded and ArrayErrors see nothing change.";
+  };
+
   # Kea's series for one segment's subnet and its one pool, as the exporter
   # writes both.
   kea =
@@ -841,6 +859,134 @@ let
         ])
       ];
     }
+
+    # ArrayDegraded: the array stays mounted and array-b leaves the
+    # filesystem at 10 minutes, as in a degraded mount by hand.
+    {
+      interval = "1m";
+      input_series = [
+        (series "fleet_array_mounted" (node "vault") "1x30")
+        (series "fleet_array_device_present" (vaultDevice "array-a") "1x30")
+        (series "fleet_array_device_present" (vaultDevice "array-b") "1x9 0x21")
+      ];
+      alert_rule_test = [
+        (expect "13m" "ArrayDegraded" "fleet" [ ])
+        (expect "17m" "ArrayDegraded" "fleet" [ arrayDegraded ])
+      ];
+    }
+    # Both drives present and the array unmounted for 4 minutes at a boot,
+    # then from 16 minutes on.
+    {
+      interval = "1m";
+      input_series = [
+        (series "fleet_array_mounted" (node "vault") "1x5 0x3 1x6 0x20")
+        (series "fleet_array_device_present" (vaultDevice "array-a") "1x35")
+        (series "fleet_array_device_present" (vaultDevice "array-b") "1x35")
+      ];
+      alert_rule_test = [
+        (expect "12m" "ArrayDegraded" "fleet" [ ])
+        (expect "19m" "ArrayDegraded" "fleet" [ ])
+        (expect "23m" "ArrayDegraded" "fleet" [ arrayDegraded ])
+      ];
+    }
+
+    # ArrayErrors: array-a counts checksum errors from 10 minutes, past the
+    # read errors it has held throughout, and an hour on they are history.
+    # array-b's drop to 0 at 20 minutes, a replaced drive.
+    {
+      interval = "1m";
+      input_series = [
+        (series "fleet_array_device_errors" (vaultDevice "array-a" // { kind = "corruption"; }) "0x9 3x80")
+        (series "fleet_array_device_errors" (vaultDevice "array-a" // { kind = "read_io"; }) "2x90")
+        (series "fleet_array_device_errors" (vaultDevice "array-b" // { kind = "write_io"; }) "5x19 0x70")
+      ];
+      alert_rule_test = [
+        (expect "8m" "ArrayErrors" "fleet" [ ])
+        (expect "12m" "ArrayErrors" "fleet" [
+          {
+            instance = "vault";
+            device = "array-a";
+            severity = "warning";
+            summary = "array-a in the array on vault has counted new read, write, flush, checksum or generation errors in the last hour.";
+          }
+        ])
+        (expect "25m" "ArrayErrors" "fleet" [
+          {
+            instance = "vault";
+            device = "array-a";
+            severity = "warning";
+            summary = "array-a in the array on vault has counted new read, write, flush, checksum or generation errors in the last hour.";
+          }
+        ])
+        (expect "75m" "ArrayErrors" "fleet" [ ])
+      ];
+    }
+
+    # TangBindingStale: lifeline's keys stop matching at 5 minutes. core5
+    # stops answering at 10, which is no verdict.
+    {
+      interval = "1m";
+      input_series = [
+        (series "fleet_tang_binding_answered" (tangServer "lifeline") "1x25")
+        (series "fleet_tang_binding_current" (tangServer "lifeline") "1x4 0x21")
+        (series "fleet_tang_binding_answered" (tangServer "core5") "1x9 0x16")
+        (series "fleet_tang_binding_current" (tangServer "core5") "1x9 _x16")
+      ];
+      alert_rule_test = [
+        (expect "3m" "TangBindingStale" "fleet" [ ])
+        (expect "20m" "TangBindingStale" "fleet" [
+          {
+            instance = "vault";
+            server = "lifeline";
+            severity = "warning";
+            summary = "vault's disk binding no longer matches lifeline's Tang keys, so it unlocks through the other server alone.";
+          }
+        ])
+      ];
+    }
+
+    # ArrayStateStale: written throughout, and through a reboot's short gap,
+    # is quiet. Last written at 5 minutes: 15 minutes old at 20, firing 5
+    # later. Gone at 10 with node_exporter answering, as after a boot that
+    # never writes it, fires; gone with vault down is HostDown's.
+    {
+      interval = "1m";
+      input_series = [
+        (series "up" (node "vault") "1x40")
+        (series "node_textfile_mtime_seconds" arrayState "${atS 0}+60x9 _x3 ${atS 780}+60x27")
+      ];
+      alert_rule_test = [ (expect "35m" "ArrayStateStale" "fleet" [ ]) ];
+    }
+    {
+      interval = "1m";
+      input_series = [
+        (series "up" (node "vault") "1x40")
+        (series "node_textfile_mtime_seconds" arrayState "${atS 0}+60x5 ${atS 300}x35")
+      ];
+      alert_rule_test = [
+        (expect "19m" "ArrayStateStale" "fleet" [ ])
+        (expect "28m" "ArrayStateStale" "fleet" [ arrayStateStale ])
+      ];
+    }
+    {
+      interval = "1m";
+      input_series = [
+        (series "up" (node "vault") "1x40")
+        (series "node_textfile_mtime_seconds" arrayState "${atS 0}+60x9 _x30")
+      ];
+      alert_rule_test = [
+        (expect "12m" "ArrayStateStale" "fleet" [ ])
+        (expect "25m" "ArrayStateStale" "fleet" [ arrayStateStale ])
+      ];
+    }
+    {
+      interval = "1m";
+      input_series = [
+        (series "up" (node "vault") "1x9 0x30")
+        (series "node_textfile_mtime_seconds" arrayState "${atS 0}+60x9 _x30")
+      ];
+      alert_rule_test = [ (expect "30m" "ArrayStateStale" "fleet" [ ]) ];
+    }
   ];
 
   # DiskFilling, over hours: a root 90% full, seen again through /nix/store,
@@ -848,21 +994,77 @@ let
   # /run gaining a megabyte a minute is not, though at that rate it would be
   # full in under a day. Nor is gate's /boot taking a new kernel and initrd
   # at once, 57 MB of its 1 GB, which the 6 hours' fit draws as a slope that
-  # fills it in a day.
+  # fills it in a day. vault's array, 90% full through each of its seven
+  # mounts, which name it /dev/dm-2, is one alert by its crypttab name, and
+  # so is its root through two subvolumes.
   disk =
     let
-      fs =
-        instance: mountpoint: fstype: size: avail:
+      fsOn =
+        device: instance: mountpoint: fstype: size: avail:
         let
           labels = node instance // {
-            inherit mountpoint fstype;
-            device = "/dev/root";
+            inherit mountpoint fstype device;
           };
         in
         [
           (series "node_filesystem_size_bytes" labels "${toString size}x180")
           (series "node_filesystem_avail_bytes" labels avail)
         ];
+      fs = fsOn "/dev/root";
+      array =
+        lib.concatMap (m: fsOn "/dev/dm-2" "vault" "/srv/${m}" "btrfs" 1000000000000 "100000000000x180")
+          [
+            "photos"
+            "drive"
+            "music"
+            "phones"
+            "backups"
+            "snapshots"
+            "top"
+          ];
+      root =
+        lib.concatMap (m: fsOn "/dev/mapper/cryptroot" "vault" m "btrfs" 100000000000 "10000000000x180")
+          [
+            "/"
+            "/var/log"
+          ];
+      # node_exporter's names for the device-mapper devices.
+      mappers =
+        lib.mapAttrsToList
+          (
+            device: name:
+            series "node_disk_device_mapper_info" (node "vault" // { inherit device name; }) "1x180"
+          )
+          {
+            dm-0 = "cryptroot";
+            dm-2 = "array-a";
+          };
+      filling = [
+        {
+          instance = "core4";
+          mountpoint = "/";
+          severity = "warning";
+          summary = "/ on core4 is over 85% full, or at its rate will be full within 3 days.";
+        }
+        {
+          instance = "lifeline";
+          mountpoint = "/";
+          severity = "warning";
+          summary = "/ on lifeline is over 85% full, or at its rate will be full within 3 days.";
+        }
+        {
+          instance = "vault";
+          device = "array-a";
+          severity = "warning";
+          summary = "The btrfs filesystem on array-a, on vault, is over 85% full, or at its rate will be full within 3 days.";
+        }
+        {
+          instance = "vault";
+          device = "cryptroot";
+          severity = "warning";
+          summary = "The btrfs filesystem on cryptroot, on vault, is over 85% full, or at its rate will be full within 3 days.";
+        }
+      ];
     in
     [
       {
@@ -872,37 +1074,14 @@ let
           ++ fs "lifeline" "/nix/store" "ext4" 100000000000 "10000000000x180"
           ++ fs "core4" "/" "ext4" 100000000000 "50000000000-100000000x180"
           ++ fs "core5" "/run" "tmpfs" 1000000000 "1000000000-1000000x180"
-          ++ fs "gate" "/boot" "vfat" 1000000000 "941000000x59 884000000x120";
+          ++ fs "gate" "/boot" "vfat" 1000000000 "941000000x59 884000000x120"
+          ++ array
+          ++ root
+          ++ mappers;
         alert_rule_test = [
           (expect "30m" "DiskFilling" "fleet" [ ])
-          (expect "90m" "DiskFilling" "fleet" [
-            {
-              instance = "core4";
-              mountpoint = "/";
-              severity = "warning";
-              summary = "/ on core4 is over 85% full, or at its rate will be full within 3 days.";
-            }
-            {
-              instance = "lifeline";
-              mountpoint = "/";
-              severity = "warning";
-              summary = "/ on lifeline is over 85% full, or at its rate will be full within 3 days.";
-            }
-          ])
-          (expect "170m" "DiskFilling" "fleet" [
-            {
-              instance = "core4";
-              mountpoint = "/";
-              severity = "warning";
-              summary = "/ on core4 is over 85% full, or at its rate will be full within 3 days.";
-            }
-            {
-              instance = "lifeline";
-              mountpoint = "/";
-              severity = "warning";
-              summary = "/ on lifeline is over 85% full, or at its rate will be full within 3 days.";
-            }
-          ])
+          (expect "90m" "DiskFilling" "fleet" filling)
+          (expect "170m" "DiskFilling" "fleet" filling)
         ];
       }
     ];
@@ -913,6 +1092,11 @@ let
   start = 946684800;
   at = h: toString (start + h * 3600);
   atS = s: toString (start + s);
+  scrubStale = {
+    instance = "vault";
+    severity = "warning";
+    summary = "The array on vault has had no completed scrub in 40 days.";
+  };
   long = [
     # core4 runs an old revision throughout, core5 main's head, and gate and
     # vault the same old one, which, deployed by hand, they may do for a week.
@@ -988,6 +1172,35 @@ let
             summary = "core5 has not read main's head for 6 hours, so RevisionBehind is judging no host.";
           }
         ])
+      ];
+    }
+
+    # ScrubStale: vault's last completed scrub ended 24 hours in, and one
+    # canceled at 841 hours replaced it in the status file. 40 days from the
+    # completed one is 984 hours.
+    {
+      interval = "1h";
+      input_series = [
+        (series "fleet_array_mounted" (node "vault") "1x1100")
+        (series "fleet_array_scrub_last_end_timestamp_seconds" (
+          node "vault" // { result = "completed"; }
+        ) "_x23 ${at 24}x816")
+        (series "fleet_array_scrub_last_end_timestamp_seconds" (
+          node "vault" // { result = "canceled"; }
+        ) "_x840 ${at 841}x259")
+      ];
+      alert_rule_test = [
+        (expect "980h" "ScrubStale" "reminders" [ ])
+        (expect "990h" "ScrubStale" "reminders" [ scrubStale ])
+      ];
+    }
+    # No scrub ever: an alert only once fleet-btrfs has written for 39 days.
+    {
+      interval = "1h";
+      input_series = [ (series "fleet_array_mounted" (node "vault") "1x1000") ];
+      alert_rule_test = [
+        (expect "930h" "ScrubStale" "reminders" [ ])
+        (expect "940h" "ScrubStale" "reminders" [ scrubStale ])
       ];
     }
 

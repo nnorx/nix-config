@@ -60,8 +60,8 @@ sudo clevis luks list -d /dev/disk/by-partlabel/disk-system-luks
 ```
 
 A reinstalled Pi has new keys: renew with `clevis luks regen -d <device> -s
-<slot>`, checking the thumbprint again. Renumbering vault or a Pi means
-binding again.
+<slot>`, checking the thumbprint again, then `systemctl start
+fleet-tang-binding`. Renumbering vault or a Pi means binding again.
 
 **The header backup** follows any change to a keyslot or the binding, into
 the password manager beside the passphrase. `cryptsetup luksHeaderBackup`

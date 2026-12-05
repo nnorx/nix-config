@@ -62,6 +62,8 @@ collector, from `/run/fleet-metrics`:
 | `fleet_wan_*`, `fleet_wireguard_last_handshake_timestamp_seconds`, `fleet_exit_*`, `fleet_kea_new_trusted_clients_*` | gate | `gate-metrics-facts`, the last from `gate-trusted-clients` | 30 seconds |
 | `fleet_adguard_*`, from AdGuard's statistics and query log | core4, lifeline | `adguard-metrics` | 30 seconds |
 | `fleet_main_revision_info`, `fleet_main_revision_checked_timestamp_seconds` | core5 | `fleet-main-revision`, `git ls-remote` against main | 30 minutes |
+| `fleet_array_*` | vault | `fleet-btrfs` | 5 minutes |
+| `fleet_tang_binding_*` | vault | `fleet-tang-binding` | A day |
 
 Metrics carry totals and names, never a client, a domain, a MAC address or a
 drive's serial number. The scrape drops the last two, and AdGuard's leave out
@@ -174,10 +176,15 @@ revision, root device, last upgrade and failed units.
 | `DriveWearing` | Over 80% of rated endurance used, for an hour | warning | Buy a replacement. It stays firing |
 | `DriveSectorsFailing` | A SATA drive's bad sectors rose in a day | warning | As `DriveFailing` |
 | `DriveUnread` | Fewer drives read than listed, for 15 minutes | warning | `journalctl -u prometheus-smartctl-exporter` on the host |
+| `ArrayDegraded` | vault's array unmounted or short a drive, for 5 minutes | critical | vault.md, "A drive fails" |
+| `ArrayErrors` | An array drive's error counters rose in the hour | warning | `btrfs device stats /srv/top` on vault |
+| `ArrayStateStale` | The array's state unwritten for 15 minutes | warning | `journalctl -u fleet-btrfs` on vault |
+| `TangBindingStale` | vault's binding no longer matches a Tang server | warning | Renew it, in vault.md |
 | `InterfaceErrors` | Link (not tunnel) errors in every 10 minutes for 30 | warning | Fleet dashboard, Network. Cable, port, driver |
 | `RevisionBehind` | A Pi differs from main's head for 36 hours, `deployedByHand` hosts for 7 days | warning | `host-status`. On a Pi, `journalctl -u nixos-upgrade`; otherwise deploy it |
 | `RevisionCheckStale` | main's head unread for 6 hours | warning | `journalctl -u fleet-main-revision` on core5. `RevisionBehind` judges no host until it clears |
 | `WireGuardPeerSilent` | A peer has not connected in 90 days | info | Review it, or revoke it in `lib/wireguard-keys.nix` |
+| `ScrubStale` | No completed array scrub in 40 days | warning | `btrfs scrub status /srv/top` on vault |
 | `SudoFailed` | sudo refused a password in 15 minutes | critical | Its `sudo` lines, as in Logs |
 | `Fail2banBan` | fail2ban banned an address in 15 minutes | warning | Its `fail2ban` lines |
 | `HostUserLogin` | An SSH login as the host's user in the hour | info | Its `sshd-session` lines |
