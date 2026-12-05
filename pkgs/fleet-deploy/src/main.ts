@@ -171,8 +171,10 @@ function side(rev: string, names: string[] | null): Promise<Ran> {
   const k = `${rev} ${names?.join(" ") ?? "*"}`;
   const had = sides.get(k);
   if (had) return had.p;
-  const only = names ? `hosts = [ ${names.map((n) => JSON.stringify(n)).join(" ")} ]; ` : "";
-  const expr = `import "\${builtins.getFlake "${flakeAt(main)}"}/scripts/preflight-eval.nix" { ref = "${flakeAt(rev)}"; ${only}}`;
+  // Every host by name, since with no names preflight-eval.nix adds the homes.
+  const all = `builtins.attrNames (builtins.getFlake "${flakeAt(rev)}").nixosConfigurations`;
+  const only = names ? `[ ${names.map((n) => JSON.stringify(n)).join(" ")} ]` : all;
+  const expr = `import "\${builtins.getFlake "${flakeAt(main)}"}/scripts/preflight-eval.nix" { ref = "${flakeAt(rev)}"; hosts = ${only}; }`;
   const s: { p: Promise<Ran>; failed?: boolean } = {
     p: run("nix", ["eval", "--impure", "--json", "--expr", expr], { err: "keep" }).then((r) => {
       s.failed = r.status !== 0;

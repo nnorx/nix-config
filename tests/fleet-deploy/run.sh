@@ -265,7 +265,7 @@ t_briefs_only_deploying() {
 t_net_change_briefs_every_host() {
   echo "$older" >"$c/lifeline/revision"
   run lifeline <<<"y"
-  grep -q "rev=$older\"; }" "$c/log" && grep -q "rev=$main\"; }" "$c/log" || fail "not every host evaluated"
+  grep -q "rev=$older\").nixosConfigurations; }" "$c/log" && grep -q "rev=$main\").nixosConfigurations; }" "$c/log" || fail "not every host by name"
 }
 
 t_unreadable_brief_is_be_there() {
