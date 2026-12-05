@@ -94,6 +94,8 @@ case_() {
 
 # --- Cases -------------------------------------------------------------------
 
+source "$here/merge.sh"
+
 t_publish() {
   commit a.txt
   local tip
@@ -196,48 +198,6 @@ t_watched() {
   expect_out "flake.nix"
 }
 
-t_merge_link() {
-  commit a.txt
-  echo "OPEN topic main $(git -C "$co" rev-parse HEAD)" >"$c/pr"
-  printf 'topic: a change\n\nWhy.\n' >"$c/hidden.md"
-  ln -s "$c/hidden.md" "$hand/topic.squash.md"
-  run merge 7
-  [[ $status != 0 ]] || fail "exit 0, wanted a refusal"
-  ! called "gh pr merge" || fail "gh pr merge was called"
-}
-
-t_merge() {
-  commit a.txt
-  local tip
-  tip=$(git -C "$co" rev-parse HEAD)
-  echo "OPEN topic main $tip" >"$c/pr"
-  printf 'topic: a change\n\nWhy.\n' >"$hand/topic.squash.md"
-  run merge 7
-  expect_status 0
-  grep -qF "gh pr merge 7 --squash --delete-branch --match-head-commit $tip --subject topic: a change (#7) --body-file " "$c/log" ||
-    fail "gh pr merge not called with the reviewed head and the numbered subject"
-  [[ ! -e $hand/topic.md && ! -e $hand/topic.squash.md ]] || fail "the handoffs were kept"
-}
-
-t_merge_ff() {
-  commit a.txt
-  echo "OPEN topic main $(git -C "$co" rev-parse HEAD)" >"$c/pr"
-  printf 'topic: a change\n\nWhy.\n' >"$hand/topic.squash.md"
-  git -C "$co" worktree add --quiet "$c/main" main
-  local squash hooks
-  squash=$(git -C "$co" commit-tree -p "$base" -m "topic: a change (#7)" "HEAD^{tree}")
-  git -C "$co" push --quiet origin "$squash:refs/heads/main"
-  hooks=$(git -C "$co" rev-parse --path-format=absolute --git-common-dir)/hooks
-  mkdir -p "$hooks"
-  printf '#!/bin/sh\ntouch %q\n' "$c/hook-ran" >"$hooks/post-merge"
-  chmod +x "$hooks/post-merge"
-  run merge 7
-  expect_status 0
-  [[ $(git -C "$c/main" rev-parse HEAD) == "$squash" ]] || fail "main was not fast-forwarded to the merge"
-  expect_out "is now"
-  [[ ! -e $c/hook-ran ]] || fail "a hook ran"
-}
-
 # An answer cut off before its newline is no answer, as `read` has it.
 t_unfinished_answer() {
   commit a.txt
@@ -292,6 +252,8 @@ case_ lease t_lease
 case_ head-repointed t_head_repointed
 case_ watched t_watched
 case_ merge-link t_merge_link
+case_ checks-unpassed t_checks_unpassed
+case_ checks-escape t_checks_escape
 
 if ((${#failures[@]} > 0)); then
   echo
