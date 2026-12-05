@@ -14,6 +14,9 @@
 {
   ref,
   withUnits ? false,
+  # Host names, by default every host and Home Manager config. fleet-deploy
+  # names the Pis it deploys, and needs no homes.
+  hosts ? null,
 }:
 let
   flake = builtins.getFlake ref;
@@ -23,7 +26,17 @@ let
     (host.extendModules {
       modules = [ { system.configurationRevision = host.pkgs.lib.mkForce "pinned"; } ];
     }).config;
-  configs = builtins.mapAttrs (_: pin) flake.nixosConfigurations;
+  named =
+    if hosts == null then
+      flake.nixosConfigurations
+    else
+      builtins.intersectAttrs (builtins.listToAttrs (
+        map (name: {
+          inherit name;
+          value = null;
+        }) hosts
+      )) flake.nixosConfigurations;
+  configs = builtins.mapAttrs (_: pin) named;
 
   facts =
     name:
@@ -104,7 +117,11 @@ in
 {
   hosts = builtins.mapAttrs (name: _: facts name) configs;
 
-  homes = builtins.mapAttrs (_: h: h.activationPackage.drvPath) flake.homeConfigurations;
+  homes =
+    if hosts == null then
+      builtins.mapAttrs (_: h: h.activationPackage.drvPath) flake.homeConfigurations
+    else
+      { };
 
   # The text of each unit scripts/ratchets.sh scores ("<host>/<unit>", the keys
   # of its caps), null for one not enabled, so scripts/systemd-security.nix

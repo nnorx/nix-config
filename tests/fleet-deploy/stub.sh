@@ -4,8 +4,8 @@
 # cases.
 #
 #   $FD/main                    the commit the hosts' upgrade lands on
-#   $FD/hosts.json, brief.json  what `nix eval` and preflight answer
-#   $FD/preflight-fails         preflight fails, leaving an empty brief
+#   $FD/hosts.json, brief.json  what `nix eval` answers: the Pis, or the brief
+#   $FD/eval-fails, base-fails  main's side of the brief, or the base's, fails
 #   $FD/now                     the time `date` tells
 #   $FD/<host>/<fact>           the host's status: revision, next-boot,
 #                               staged, hold, failed
@@ -109,15 +109,19 @@ case $tool in
 
   nix)
     case $1 in
-      eval) cat "$FD/hosts.json" ;;
-      run)
-        # nix run .#preflight -- --base <rev> --head <rev> --flake-check skip --json <file>
-        if [[ -e $FD/preflight-fails ]]; then
-          : >"${*: -1}"
-          exit 1
+      eval)
+        # nix eval --impure --json --expr 'import ".../scripts/preflight-eval.nix" { ref = "...?rev=<rev>"; ... }'
+        if [[ $* == *preflight-eval.nix* ]]; then
+          side=base
+          [[ $* != *"rev=$(<"$FD/main")\"; "* ]] || side=main
+          if [[ ($side == main && -e $FD/eval-fails) || ($side == base && -e $FD/base-fails) ]]; then
+            echo "error: stand-in evaluation failed" >&2
+            exit 1
+          fi
+          jq -n --rawfile b "$FD/brief.json" '{hosts: {}, homes: {}, brief: ($b | fromjson? // .)}'
+        else
+          cat "$FD/hosts.json"
         fi
-        echo "stand-in preflight"
-        cp "$FD/brief.json" "${*: -1}"
         ;;
       *) exit 1 ;;
     esac

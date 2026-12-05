@@ -11,7 +11,7 @@
 # scripts/preflight-tests.sh runs it after the night-shift dispatcher's tests.
 #
 # Each case is a directory of its own, $FD, holding the hosts' state and the
-# stubs' answers, and a clone of a two-commit repository whose origin's path
+# stubs' answers, and a clone of a three-commit repository whose origin's path
 # names nnorx/nix-config, as fleet-deploy checks. Answers to its prompts come
 # on stdin, a line each.
 #
@@ -38,7 +38,8 @@ for tool in ssh ssh-add nix curl sleep date; do
   chmod +x "$bin/$tool"
 done
 
-# The origin, with the commit the hosts run and main on top of it.
+# The origin: an older commit, the one the hosts run, which adds lib/net.nix,
+# and main, which adds a stand-in for preflight-brief.jq.
 export GIT_CONFIG_GLOBAL=$work/gitconfig GIT_CONFIG_NOSYSTEM=1
 git config --global user.name test
 git config --global user.email test@example.invalid
@@ -46,9 +47,13 @@ git config --global init.defaultBranch main
 origin=$work/nnorx/nix-config.git
 git init --quiet --bare "$origin"
 git clone --quiet "$origin" "$work/seed" 2>/dev/null
-git -C "$work/seed" commit --quiet --allow-empty -m running
-git -C "$work/seed" commit --quiet --allow-empty -m main
+git -C "$work/seed" commit --quiet --allow-empty -m older
+mkdir "$work/seed/lib" "$work/seed/scripts" && echo '{ }' >"$work/seed/lib/net.nix"
+git -C "$work/seed" add lib && git -C "$work/seed" commit --quiet -m running
+echo 'if .ok then .head.brief else {verdict: {level: "unknown"}} end' >"$work/seed/scripts/preflight-brief.jq"
+git -C "$work/seed" add scripts && git -C "$work/seed" commit --quiet -m main
 git -C "$work/seed" push --quiet origin main
+older=$(git -C "$work/seed" rev-parse HEAD~2)
 old=$(git -C "$work/seed" rev-parse HEAD^)
 main=$(git -C "$work/seed" rev-parse HEAD)
 other=0123456789abcdef0123456789abcdef01234567
@@ -102,6 +107,8 @@ run() {
 failures=()
 fail() { failures+=("$name: $*"); }
 upgrades() { grep -c "deploy@$1 upgrade" "$c/log" || true; }
+evals() { grep -c preflight-eval.nix "$c/log" || true; }
+main_evals() { grep -c "preflight-eval.nix.*rev=$main\"; " "$c/log" || true; }
 expect_status() { [[ $status == "$1" ]] || fail "exit $status, wanted $1"; }
 expect_out() { grep -qF -- "$1" "$c/out" || fail "no '$1' in the output"; }
 expect_upgrades() {
@@ -123,6 +130,8 @@ case_() {
 
 # --- Cases -------------------------------------------------------------------
 
+source "$here/brief.sh"
+
 t_routine() {
   run <<<$'y\ny\ny'
   expect_status 0
@@ -130,30 +139,8 @@ t_routine() {
   # In the nightly order, and one brief for the one revision they all run.
   [[ $(grep -o 'deploy@[a-z0-9]* upgrade' "$c/log" | tr '\n' ' ') == "deploy@lifeline upgrade deploy@core4 upgrade deploy@core5 upgrade " ]] ||
     fail "upgraded out of order"
-  [[ $(grep -c '^nix run' "$c/log") == 1 ]] || fail "preflight ran more than once"
+  [[ $(evals) == 2 ]] || fail "$(evals) evaluations for the brief, wanted main's and the base's"
   for h in "${pis[@]}"; do [[ $(<"$c/$h/revision") == "$main" ]] || fail "$h not on main"; done
-}
-
-t_be_there_needs_name() {
-  brief "be there"
-  run <<<$'y\ny\ny'
-  expect_status 0
-  expect_upgrades core4 core5
-  expect_out "skipped."
-}
-
-t_be_there_typed() {
-  brief "be there"
-  run lifeline <<<"lifeline"
-  expect_status 0
-  expect_upgrades lifeline
-}
-
-t_review_takes_y() {
-  brief review
-  run lifeline <<<"y"
-  expect_status 0
-  expect_upgrades lifeline
 }
 
 t_no_answer_skips() {
@@ -219,39 +206,6 @@ t_ssh_leaves_answers() {
   run <<<$'y\ny\ny'
   grep '^ssh ' "$c/log" | grep -qv -- ' -n ' && fail "an ssh without -n"
   expect_upgrades lifeline core4 core5
-}
-
-t_off_main_needs_name() {
-  echo "$other" >"$c/lifeline/revision"
-  run lifeline <<<"y"
-  expect_upgrades
-  expect_out "not a commit on main"
-  grep -q '^nix run' "$c/log" && fail "briefed a revision not on main"
-  true
-}
-
-t_preflight_fails_needs_name() {
-  touch "$c/preflight-fails"
-  run lifeline <<<"y"
-  expect_upgrades
-  expect_out "preflight failed above"
-}
-
-# The empty brief a failed preflight leaves is not read for the next host on
-# the same revision.
-t_failed_brief_not_reused() {
-  touch "$c/preflight-fails"
-  run lifeline core4 <<<$'y\ny'
-  expect_status 0
-  expect_upgrades
-  [[ $(grep -c '^nix run' "$c/log") == 2 ]] || fail "preflight not run again for core4"
-}
-
-t_unreadable_brief_is_be_there() {
-  echo 'not json' >"$c/brief.json"
-  run lifeline <<<"y"
-  expect_upgrades
-  expect_out "the brief for lifeline: be there"
 }
 
 t_waits_for_cache() {
@@ -343,7 +297,7 @@ t_staged_only_needs_brief() {
   run lifeline <<<"y"
   expect_status 0
   grep -q 'deploy@lifeline reboot' "$c/log" && fail "rebooted on a y"
-  grep -q '^nix run' "$c/log" || fail "no brief"
+  [[ $(evals) == 2 ]] || fail "no brief"
   true
 }
 
@@ -385,7 +339,7 @@ t_hold_verb() {
   run hold core5
   expect_status 0
   [[ $(<"$c/core5/hold") == yes ]] || fail "core5 not held"
-  grep -q '^nix run' "$c/log" && fail "briefed for a hold"
+  grep -q preflight-eval.nix "$c/log" && fail "briefed for a hold"
   # From the checkout, not GitHub, so a hold works while either is broken.
   grep -q '^nix eval .*git+file://' "$c/log" || fail "the Pis not read from the checkout"
   grep -q 'github:' "$c/log" && fail "reached GitHub for a hold"

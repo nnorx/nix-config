@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { constants } from "node:os";
 import { createInterface } from "node:readline";
 
@@ -43,6 +43,14 @@ class Indenter {
 /** keep: captured. show: to the terminal. indent: to stdout, indented. none: dropped. */
 type Out = "keep" | "show" | "indent" | "none";
 
+/** What run has started and is still running, for killAll. */
+const children = new Set<ChildProcess>();
+
+/** Stops every command still running, so none outlives fleet-deploy. */
+export function killAll(): void {
+  for (const child of children) child.kill("SIGTERM");
+}
+
 export interface Ran {
   status: number;
   stdout: string;
@@ -68,6 +76,7 @@ export function run(
     const err: Buffer[] = [];
     const indenter = new Indenter();
     const done = (status: number) => {
+      children.delete(child);
       indenter.end();
       resolve({ status, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
     };
@@ -76,6 +85,7 @@ export function run(
       env: o.env,
       stdio: [o.stdin ?? "ignore", stdio(outMode), stdio(errMode)],
     });
+    children.add(child);
     child.stdout?.on("data", (d: Buffer) => (outMode === "indent" ? indenter.write(d) : out.push(d)));
     child.stderr?.on("data", (d: Buffer) => (errMode === "indent" ? indenter.write(d) : err.push(d)));
     child.once("error", () => done(127));
