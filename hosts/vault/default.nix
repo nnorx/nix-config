@@ -13,6 +13,7 @@
     ./disko.nix
     ./unlock.nix
     ./array.nix
+    (import ./offsite.nix { })
     ../../modules/deploy-guard.nix
     # The system SSD and the data drives, by kernel names, which can swap
     # between boots: the Drive rules read every drive a host has. A new drive
@@ -30,6 +31,9 @@
   # The fleet's resolvers, as every client uses. Unlocking needs no DNS:
   # Tang's URLs are addresses.
   networking.nameservers = map (h: net.hosts.${h}.ip) net.resolvers;
+
+  # The nightly snapshots, which the offsite drives copy.
+  fleetAlerts.failure = [ "btrbk" ];
 
   system.stateVersion = "26.05";
   home-manager.users.${hostname}.home.stateVersion = "26.05";

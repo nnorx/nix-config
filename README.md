@@ -356,7 +356,8 @@ night the clocks go back, the backups' random delay, a slow upgrade). A missed
 night still alerts, about 30 hours after the last success. Point the
 project's notifications at the same ntfy topic, so both kinds of alert arrive
 in one place. To cover another unit, add it to `fleetAlerts.failure` or
-`fleetAlerts.heartbeat` in its host.
+`fleetAlerts.heartbeat` in its host, and to `fleetAlerts.success` for a push
+when a job run by hand finishes.
 
 The metrics have alerts of their own, on core5: [docs/observability.md](docs/observability.md)
 has them, and what to do when one fires.

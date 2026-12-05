@@ -35,16 +35,7 @@ let
     "top"
   ];
   mountpoint = name: "/srv/${name}";
-  top = mountpoint "top";
-
-  # Snapshotted nightly into `snapshots`. `backups` is restic's, whose packs
-  # never change.
-  snapshotted = [
-    "photos"
-    "drive"
-    "music"
-    "phones"
-  ];
+  inherit (import ./snapshots.nix) top snapshotted;
 
   # The array's state for node_exporter's textfile collector: mounted or not,
   # each member in the filesystem or not, its error counters, and how the
