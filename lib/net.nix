@@ -444,7 +444,7 @@
     # and on each other driveHealthTarget's address.
     smartctlExporter = 9633;
 
-    # Tang on core5 and lifeline, which gate's initrd asks to unlock its disk.
+    # Tang on core5 and lifeline, which vault's initrd asks to unlock its disk.
     tang = 7654;
 
     # WireGuard on gate's WAN. 443 rather than 51820, because restrictive

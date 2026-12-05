@@ -1,7 +1,7 @@
 # Tang on lifeline and core5 (modules/tang.nix): each makes its keys and
-# advertises them to gate's servers address and to vault, and another host on
-# servers is refused. core5 runs Docker as it does on the fleet, so its rules are in
-# place ahead of the request.
+# advertises them to vault alone, and gate and another host on servers are
+# refused. core5 runs Docker as it does on the fleet, so its rules are in place
+# ahead of the request.
 #
 # `nix build .#checks.x86_64-linux.tang`. It needs KVM, which forge's daemon
 # has; CI's vm-tests job runs it on pull requests.
@@ -68,20 +68,20 @@ in
     }]:
         url = f"http://{ip}:${port}/adv"
 
-        for client in (gate, vault):
-            with subtest(f"{name} advertises its keys to {client.name}"):
-                adv = client.wait_until_succeeds(f"curl -sf --max-time 5 {url}", timeout=60)
-                assert '"payload"' in adv, adv
+        with subtest(f"{name} advertises its keys to vault"):
+            adv = vault.wait_until_succeeds(f"curl -sf --max-time 5 {url}", timeout=60)
+            assert '"payload"' in adv, adv
         keys = int(machine.succeed("ls /var/lib/tang | wc -l"))
         assert keys >= 2, f"{keys} files in /var/lib/tang"
 
-        with subtest(f"{name} refuses another servers address"):
-            other.fail(f"curl -sf --max-time 5 {url}")
+        for client, src in [(gate, "${seg.servers.gateway}"), (other, "${net.hosts.core4.ip}")]:
+            with subtest(f"{name} refuses {client.name}"):
+                client.fail(f"curl -sf --max-time 5 {url}")
 
-        with subtest(f"{name}'s socket refuses it past the firewall too"):
-            rule = "nixos-fw -p tcp --dport ${port} -s ${net.hosts.core4.ip} -j nixos-fw-accept"
-            machine.succeed(f"iptables -I {rule}")
-            other.fail(f"curl -sf --max-time 5 {url}")
-            machine.succeed(f"iptables -D {rule}")
+            with subtest(f"{name}'s socket refuses {client.name} past the firewall too"):
+                rule = f"nixos-fw -p tcp --dport ${port} -s {src} -j nixos-fw-accept"
+                machine.succeed(f"iptables -I {rule}")
+                client.fail(f"curl -sf --max-time 5 {url}")
+                machine.succeed(f"iptables -D {rule}")
   '';
 }
