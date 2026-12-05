@@ -21,7 +21,8 @@ let
 
   # Each subvolume's root, set once mounted: `shared` ones are for vault's
   # user over SFTP, the rest root's until a service takes one. `diag`, outside
-  # the `array` group, reads none.
+  # the `array` group, reads none. `top` is the volume's top level, where
+  # btrbk reaches the subvolumes.
   shared = [
     "drive"
     "music"
@@ -31,8 +32,19 @@ let
     "photos"
     "backups"
     "snapshots"
+    "top"
   ];
   mountpoint = name: "/srv/${name}";
+  top = mountpoint "top";
+
+  # Snapshotted nightly into `snapshots`. `backups` is restic's, whose packs
+  # never change.
+  snapshotted = [
+    "photos"
+    "drive"
+    "music"
+    "phones"
+  ];
 in
 {
   environment.etc.crypttab.text = lib.concatMapStrings (
@@ -43,7 +55,7 @@ in
     device = "/dev/mapper/array-a";
     fsType = "btrfs";
     options = [
-      "subvol=${baseNameOf path}"
+      (if path == top then "subvolid=5" else "subvol=${baseNameOf path}")
       "compress=zstd"
       "noatime"
       "nofail"
@@ -79,4 +91,42 @@ in
       chmod 0700 ${toString (map mountpoint closed)}
     '';
   };
+
+  # Root's own unit rather than services.btrbk, whose `btrbk` user reaches
+  # btrfs through sudo, which is wheel's alone here.
+  environment.etc."btrbk/array.conf".text = ''
+    timestamp_format long
+    snapshot_preserve_min latest
+    snapshot_preserve 14d 8w
+    volume ${top}
+      snapshot_dir snapshots
+    ${lib.concatMapStrings (s: "  subvolume ${s}\n") snapshotted}'';
+
+  systemd.services.btrbk = {
+    description = "Snapshots of the array's subvolumes";
+    unitConfig.RequiresMountsFor = [ top ];
+    path = [ pkgs.btrfs-progs ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.btrbk}/bin/btrbk -c /etc/btrbk/array.conf run";
+      Nice = 10;
+    };
+  };
+  systemd.timers.btrbk = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "02:30";
+      Persistent = true;
+    };
+  };
+
+  # The first Monday of each month, away from the night's jobs: autoScrub's
+  # own day of slack would let it start at any hour.
+  services.btrfs.autoScrub = {
+    enable = true;
+    fileSystems = [ top ];
+    interval = "Mon *-*-01..07 09:00";
+  };
+  systemd.timers.btrfs-scrub-srv-top.timerConfig.AccuracySec = lib.mkForce "1min";
+  systemd.services.btrfs-scrub-srv-top.unitConfig.RequiresMountsFor = [ top ];
 }
