@@ -25,6 +25,7 @@
     # Bash-specific configuration
     initExtra = ''
       ${config.shell-common.pathSetup}
+      ${config.shell-common.humanAliases}
 
       # Better history search with up/down arrows (bash syntax)
       bind '"\e[A": history-search-backward'

@@ -39,6 +39,15 @@ let
       path_prepend "$HOME/.cargo/bin"
     fi
   '';
+
+  # Claude Code sets CLAUDECODE in the shells it starts, and those keep the
+  # real cat: bat holds a whole line in memory, so cat of a device with no
+  # newlines (/dev/zero) grows until the OOM killer stops it.
+  humanAliases = ''
+    if [ -z "$CLAUDECODE" ]; then
+      alias cat='bat --paging=never'
+    fi
+  '';
 in
 {
   # Export these as module options so other files can use them
@@ -54,6 +63,12 @@ in
       default = commonPathSetup;
       description = "Common PATH setup script";
     };
+
+    humanAliases = lib.mkOption {
+      type = lib.types.str;
+      default = humanAliases;
+      description = "Aliases for shells a person types in, not an agent";
+    };
   };
 
   # Set common aliases via config so dev-tools.nix can merge additional aliases
@@ -68,9 +83,6 @@ in
     la = "eza -a";
     l = "eza";
     lt = "eza --tree --level=2";
-
-    # Modern replacements
-    cat = "bat --paging=never";
 
     # Git shortcuts
     g = "git";
