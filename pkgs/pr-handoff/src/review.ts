@@ -129,14 +129,14 @@ const MARK = new Map<string, (s: string) => string>([
 /**
  * The PR's checks, a line each. Their names come from workflow files, which
  * the branch can change, so they are read as data and shown escaped rather
- * than printed as gh prints them. Asked for JSON, gh exits 0 whatever the
- * checks say, so whether they passed is each one's bucket.
+ * than printed as gh prints them. Whether they passed is each one's bucket,
+ * whatever gh exits with: asked for JSON, it exits 0 for any.
  */
 export function showChecks(pr: string): Flag[] {
   const r = spawnSync("gh", ["pr", "checks", pr, "--json", "name,workflow,bucket"], { stdio: ["ignore", "pipe", "pipe"] });
   let checks: unknown;
   try {
-    checks = r.status === 0 ? JSON.parse(r.stdout.toString("utf8")) : [];
+    checks = JSON.parse(r.stdout.toString("utf8"));
   } catch {
     checks = [];
   }

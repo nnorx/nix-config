@@ -7,6 +7,7 @@
 #   $PH/less-<n>  what the nth `less`, from 0, was handed
 #   $PH/body      the body file `gh pr create` was handed
 #   $PH/checks    what `gh pr checks --json` answers, if not two checks that pass
+#   $PH/checks-exit  the status it then exits with, if not 0
 
 tool=$1
 shift
@@ -41,6 +42,7 @@ case $tool in
       "pr checks")
         if [[ -e $PH/checks ]]; then
           cat "$PH/checks"
+          [[ ! -e $PH/checks-exit ]] || exit "$(<"$PH/checks-exit")"
         else
           echo '[{"name":"preflight","workflow":"ci","state":"SUCCESS","bucket":"pass"},{"name":"docs","workflow":"ci","state":"SKIPPED","bucket":"skipping"}]'
         fi

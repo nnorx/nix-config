@@ -48,7 +48,8 @@ t_merge_ff() {
   [[ ! -e $c/hook-ran ]] || fail "a hook ran"
 }
 
-# Whether checks passed is their bucket: gh exits 0 for any, asked for JSON.
+# Whether checks passed is their bucket, whatever gh exits with: 0 for any,
+# asked for JSON, but 8 for a pending check without.
 t_checks_unpassed() {
   merge_ready
   echo n >"$c/answers"
@@ -58,6 +59,11 @@ t_checks_unpassed() {
     run merge 7
     expect_out "!! Not every check has passed."
   done
+  echo 8 >"$c/checks-exit"
+  run merge 7
+  expect_out "• ci / build"
+  grep -qF "gh listed no checks" "$c/out" && fail "the checks were dropped on gh's exit status"
+  true
 }
 
 t_checks_escape() {
