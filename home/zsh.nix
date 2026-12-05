@@ -36,6 +36,7 @@
     # Zsh-specific configuration
     initContent = ''
       ${config.shell-common.pathSetup}
+      ${config.shell-common.humanAliases}
 
       # Better history search with up/down arrows (zsh syntax)
       bindkey "^[[A" history-search-backward
