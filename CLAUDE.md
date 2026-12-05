@@ -1,10 +1,10 @@
 # nix-config
 
-One flake for a homelab fleet (gate, the router; core4, lifeline and core5,
-the Pis) plus the dev machines: forge, the laptop, is NixOS with Home Manager
-embedded, and WSL and macOS run Home Manager on its own. The README has the
-layout and the fleet table. `docs/` has the runbooks: read the one for a host
-before changing it.
+One flake for a homelab fleet (gate, the router; vault, the NAS; core4,
+lifeline and core5, the Pis) plus the dev machines: forge, the laptop,
+is NixOS with Home Manager embedded, and WSL and macOS run Home Manager
+on its own. The README has the layout and the fleet table. `docs/` has the
+runbooks: read the one for a host before changing it.
 
 ## Checking a change
 
@@ -24,7 +24,7 @@ before changing it.
   past a cap in `scripts/ratchets.json`. See "Keeping it small" below.
 - To format alone, `nix fmt -- --no-cache` in the sandbox: treefmt's cache is
   outside what commands may write.
-- The x86 hosts, gate and forge, can be built locally with `nix build
+- The x86 hosts, gate, vault and forge, can be built locally with `nix build
   --no-link`; most of the closure comes from caches.
 - The NixOS VM tests are `checks.x86_64-linux`, listed in `tests/default.nix`,
   whose header says how CI runs and caches them. A test cached from main is
@@ -148,8 +148,8 @@ path, from a ping to a fetch from the cache, is Nick's. Keep each call to that
 single command: a pipe, a redirect, `;` or `&&` outside the quoted remote
 command, or a `$(...)` anywhere, even inside it, keeps the whole call inside
 the sandbox. Inside the quotes, pipes, `;` and redirects run on the host as
-usual. So filter on the remote side, inside the quotes, and print values with
-`printf` and `cat` rather than substitution:
+usual. So filter inside the quotes, and print values with `printf` and `cat`
+rather than substitution:
 
 ```
 fleet-ssh gate 'printf "accept_ra="; cat /proc/sys/net/ipv6/conf/wan/accept_ra; ip -6 -o addr show dev wan | wc -l'
