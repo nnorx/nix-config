@@ -115,8 +115,6 @@ in
               # -y trusts the servers' keys unseen, which only a test may do.
               "echo -n supersecret | clevis luks bind -y -k - -d /dev/vdb sss \"$(cat ${binding})\"",
               "${boot-luks}/bin/switch-to-configuration boot",
-              # The builder defaults to the generation, not its specialisation.
-              "sed -i \"s/^default .*/default $(basename /boot/loader/entries/*-specialisation-boot-luks.conf)/\" /boot/loader/loader.conf",
               "sync",
           )
           vault.crash()

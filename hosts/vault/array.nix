@@ -185,8 +185,15 @@ in
     fileSystems = [ top ];
     interval = "Mon *-*-01..07 09:00";
   };
-  systemd.timers.btrfs-scrub-srv-top.timerConfig.AccuracySec = lib.mkForce "1min";
-  systemd.services.btrfs-scrub-srv-top.unitConfig.RequiresMountsFor = [ top ];
+  # Drop-ins on the template's instance, which a whole unit would replace.
+  systemd.timers."btrfs-scrub@srv-top" = {
+    overrideStrategy = "asDropin";
+    timerConfig.AccuracySec = lib.mkForce "1min";
+  };
+  systemd.services."btrfs-scrub@srv-top" = {
+    overrideStrategy = "asDropin";
+    unitConfig.RequiresMountsFor = [ top ];
+  };
 
   # Root's, for btrfs's ioctls and the members' superblocks, and so it writes
   # into node_exporter's directory without owning it. Made here too, since

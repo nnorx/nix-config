@@ -133,7 +133,7 @@ Then reboot: every `/srv` mount comes back.
 | Timer | When | Does |
 |---|---|---|
 | `btrbk` | 02:30 | Read-only snapshots of `photos`, `drive`, `music` and `phones` as `/srv/snapshots/<subvolume>.<time>`, kept 14 daily and 8 weekly |
-| `btrfs-scrub-srv-top` | 09:00, each month's first Monday | Reads both drives whole, repairing a bad copy from the other |
+| `btrfs-scrub@srv-top` | 09:00, each month's first Monday | Reads both drives whole, repairing a bad copy from the other |
 
 Both use `/srv/top`, the volume's top level, so neither runs with the array
 unmounted. As root, `btrfs scrub status /srv/top` shows the last scrub, and

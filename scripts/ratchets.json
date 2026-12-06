@@ -1,8 +1,8 @@
 {
-  "prose": 31604,
+  "prose": 31603,
   "comments": {
     "nix": 24.7,
-    "sh": 18.5
+    "sh": 18.4
   },
   "shell": {
     "default": 300,
@@ -12,7 +12,7 @@
     }
   },
   "systemd": {
-    "gate/dhcpcd.service": 1.9,
+    "gate/dhcpcd.service": 2.0,
     "gate/kea-dhcp4-server.service": 5.9,
     "gate/unbound.service": 1.7,
     "gate/sshd.service": 9.4,
