@@ -168,7 +168,7 @@ revision, root device, last upgrade and failed units.
 | `SecurityListBlocked` | A security list blocked a lookup within 15 minutes | warning | Its query log |
 | `ConntrackPressure` | gate's table is over 80% of its limit for 10 minutes | warning | Fleet dashboard, Network: what is suddenly busy |
 | `DhcpPoolLow` | A segment's pool is over 90% leased for 15 minutes | warning | DHCP dashboard. Widen the pool in `lib/net.nix`, or find what is taking leases |
-| `NewTrustedClient` | A device new to trusted leased in 15 minutes | warning | `journalctl --namespace=kea` on gate, as root |
+| `NewTrustedClient` | A device new to trusted leased in 15 minutes | warning | `sudo journalctl --namespace=kea` on gate |
 | `RouterFactsStale` | `gate.prom` over 2 minutes old or missing, for 3 | warning | `journalctl -u gate-metrics-facts` on gate |
 | `TrustedClientCountStale` | New-device count over 5 minutes old or missing, for 5, `gate.prom` fresh | warning | `journalctl -u gate-trusted-clients` on gate |
 | `DiskFilling` | A filesystem is over 85% full, or over half full and predicted full in 3 days, for an hour | warning | `df -h` on the host |

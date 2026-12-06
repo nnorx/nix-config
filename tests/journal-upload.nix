@@ -55,14 +55,18 @@ in
     };
     core4 = node "core4" net.hosts.core4.ip [ ];
     gate = {
-      imports = [ (node "gate" seg.gateway [ ]) ];
-      # A stand-in for Kea, in the namespace hosts/gate/routing.nix gives it.
-      systemd.services.kea-standin = {
-        serviceConfig = {
-          Type = "oneshot";
-          LogNamespace = "kea";
-          ExecStart = "/run/current-system/sw/bin/echo journal-upload-test-kea";
-        };
+      imports = [
+        (node "gate" seg.gateway [
+          ../hosts/gate/kea-journal.nix
+          ../modules/diag-login.nix
+        ])
+      ];
+      # diag is read through runuser, so it needs no key.
+      _module.args.diagPubKeys = [ ];
+      # A stand-in for Kea, in the unit kea-journal.nix gives its namespace.
+      systemd.services.kea-dhcp4-server.serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "/run/current-system/sw/bin/echo journal-upload-test-kea";
       };
     };
   };
@@ -102,11 +106,38 @@ in
             wait_found(f"journal-upload-test-{name}", name)
 
     with subtest("a unit in gate's Kea namespace stays on gate"):
-        gate.succeed("systemctl start kea-standin")
-        gate.wait_until_succeeds("journalctl --namespace=kea -u kea-standin | grep -q journal-upload-test-kea", timeout=30)
+        gate.succeed("systemctl start kea-dhcp4-server")
+        gate.wait_until_succeeds("journalctl --namespace=kea -u kea-dhcp4-server | grep -q journal-upload-test-kea", timeout=30)
         gate.succeed("logger journal-upload-test-after-kea")
         wait_found("journal-upload-test-after-kea", "gate")
         assert "journal-upload-test-kea" not in found("journal-upload-test-kea"), "Kea's namespace was uploaded"
+
+    with subtest("Kea's namespace is root's alone"):
+        kea = "journalctl --namespace=kea -u kea-dhcp4-server -o cat"
+        directory = "/var/log/journal/$(cat /etc/machine-id).kea"
+
+        def closed(lines):
+            gate.wait_until_succeeds(f"[ $({kea} | grep -c journal-upload-test-kea) -ge {lines} ]", timeout=30)
+            out = gate.succeed(f"runuser -u diag -- {kea} 2>&1 || true")
+            assert "journal-upload-test-kea" not in out, f"diag read Kea's namespace: {out}"
+            gate.succeed("runuser -u diag -- journalctl -n 1 -q -o cat | grep -q .")
+            assert gate.succeed(f"stat -c %a {directory}").strip() == "700"
+            # Every entry but the owner's, as the mask leaves it.
+            for line in gate.succeed(f"getfacl -pc {directory}").splitlines():
+                entry, _, effective = line.partition("#effective:")
+                entry = entry.strip()
+                perms = effective.strip() or entry.split(":")[-1]
+                if entry and not entry.startswith(("user::", "mask::", "default:")):
+                    assert perms == "---", f"{line} reaches the directory"
+
+        # The first boot's directory, which the namespace's journald made.
+        closed(1)
+        # A directory left open by anything else.
+        gate.succeed(f"chmod 2755 {directory}")
+        gate.succeed("journalctl --namespace=kea --rotate")
+        gate.succeed("systemctl restart systemd-journald@kea")
+        gate.succeed("systemctl start kea-dhcp4-server")
+        closed(2)
 
     with subtest("an upload's first start sends nothing older than itself"):
         core4.succeed("systemctl stop systemd-journal-upload")

@@ -189,6 +189,7 @@ in
   # `services.kea.dhcp4.settings`, which nixpkgs takes instead of a
   # `configFile`, never with one.
   imports = [
+    ./kea-journal.nix
     {
       options.gate.kea.dhcp4 = lib.mkOption {
         inherit (json) type;
@@ -458,18 +459,6 @@ in
   # Kea's stock ordering reaches only network-online.target, which implies no
   # particular interface is configured. The retries below are the safety net.
   systemd.services.kea-dhcp4-server.after = map (i: "network-addresses-${i}.service") dhcpIfaces;
-
-  # Kea's lines name each client's MAC and lease, the unlogged segments'
-  # among them, so they stay on gate, in a journal of their own that
-  # modules/journal-upload.nix does not read, kept as gate's main one is:
-  # `journalctl --namespace=kea -u kea-dhcp4-server`.
-  systemd.services.kea-dhcp4-server.serviceConfig.LogNamespace = "kea";
-  environment.etc."systemd/journald@kea.conf".text = ''
-    [Journal]
-    Storage=persistent
-    SystemMaxUse=1G
-    MaxRetentionSec=3month
-  '';
 
   sops.secrets = lib.mapAttrs' (device: _: lib.nameValuePair "mac-${device}" { }) net.devices;
 
