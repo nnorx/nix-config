@@ -7,8 +7,9 @@
 # files that run code here named in every checkout, and no hook run.
 # scripts/preflight-tests.sh runs it after fleet-deploy's.
 #
-# Answers to its prompt come through PR_HANDOFF_TTY, a line each. One line
-# per case, then the failures. PR_HANDOFF_SCRIPT names the script under test,
+# Answers to its prompts come through PR_HANDOFF_TTY, a line each. One line
+# per case, then the failures. PR_HANDOFF_POLL_MS=1 makes the wait for checks
+# poll at once. PR_HANDOFF_SCRIPT names the script under test,
 # by default this checkout's. PR_HANDOFF_TESTS_KEEP=1 keeps every case's
 # directory, with the stubs' log and the script's output.
 set -euo pipefail
@@ -67,7 +68,7 @@ commit() {
 
 run() {
   status=0
-  (cd "$co" && PH=$c PR_HANDOFF_TTY=$c/answers PATH=$bin:$PATH \
+  (cd "$co" && PH=$c PR_HANDOFF_TTY=$c/answers PR_HANDOFF_POLL_MS=1 PATH=$bin:$PATH \
     node "$script" "$@") >"$c/out" 2>&1 || status=$?
 }
 
@@ -95,6 +96,7 @@ case_() {
 # --- Cases -------------------------------------------------------------------
 
 source "$here/merge.sh"
+source "$here/wait.sh"
 
 t_publish() {
   commit a.txt
@@ -254,6 +256,12 @@ case_ watched t_watched
 case_ merge-link t_merge_link
 case_ checks-unpassed t_checks_unpassed
 case_ checks-escape t_checks_escape
+case_ wait-merge t_wait_merge
+case_ wait-no-squash t_wait_no_squash
+case_ wait-declined t_wait_declined
+case_ wait-no-checks t_wait_no_checks
+case_ wait-failed t_wait_failed
+case_ wait-escape t_wait_escape
 
 if ((${#failures[@]} > 0)); then
   echo

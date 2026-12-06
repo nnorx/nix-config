@@ -3,10 +3,13 @@
 # $PH/log. tests/pr-handoff/run.sh has the cases.
 #
 #   $PH/pr        what `gh pr view <number>` answers: state, head, base, head id
+#   $PH/view      what `gh pr view <branch>` answers: number, state, base.
+#                 `gh pr create` writes it, and $PH/pr if there is none, as PR 1
 #   $PH/on-less   a script the first `less` runs, as if during the review
 #   $PH/less-<n>  what the nth `less`, from 0, was handed
 #   $PH/body      the body file `gh pr create` was handed
 #   $PH/checks    what `gh pr checks --json` answers, if not two checks that pass
+#   $PH/checks.<n>  what its nth call, from 1, answers instead
 #   $PH/checks-exit  the status it then exits with, if not 0
 
 tool=$1
@@ -28,19 +31,34 @@ case $tool in
   gh)
     case "$1 $2" in
       "pr view")
-        [[ $3 =~ ^[0-9]+$ && -e $PH/pr ]] || exit 1
-        cat "$PH/pr"
+        if [[ $3 =~ ^[0-9]+$ ]]; then
+          [[ -e $PH/pr ]] || exit 1
+          cat "$PH/pr"
+        else
+          [[ -e $PH/view ]] || exit 1
+          cat "$PH/view"
+        fi
         ;;
       "pr create")
+        into="" head=""
         while [[ $# -gt 0 ]]; do
-          [[ $1 != --body-file ]] || cp "$2" "$PH/body"
+          case $1 in
+            --body-file) cp "$2" "$PH/body" ;;
+            --base) into=$2 ;;
+            --head) head=$2 ;;
+          esac
           shift
         done
+        echo "1 OPEN $into" >"$PH/view"
+        [[ -e $PH/pr ]] || echo "OPEN $head $into $(git rev-parse HEAD)" >"$PH/pr"
         echo "https://github.invalid/pull/1"
         ;;
       "pr diff") echo "stand-in diff" ;;
       "pr checks")
-        if [[ -e $PH/checks ]]; then
+        n=$(grep -c '^gh pr checks' "$PH/log")
+        if [[ -e $PH/checks.$n ]]; then
+          cat "$PH/checks.$n"
+        elif [[ -e $PH/checks ]]; then
           cat "$PH/checks"
           [[ ! -e $PH/checks-exit ]] || exit "$(<"$PH/checks-exit")"
         else
