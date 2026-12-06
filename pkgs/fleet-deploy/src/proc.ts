@@ -21,21 +21,37 @@ export function die(message: string): never {
 export const say = (line = "") => void process.stdout.write(`${line}\n`);
 export const step = (line: string) => say(`\n==> ${line}`);
 
-/** Captured output, as `printf '%s\n' "$(...)" | sed 's/^/   /'` shows it. */
-export function indent(text: string): void {
-  for (const line of text.replace(/\n+$/, "").split("\n")) say(`   ${line}`);
+/** Lines begun with a host's name, so hosts running at once read apart. */
+export class Log {
+  readonly prefix: string;
+  constructor(prefix = "") {
+    this.prefix = prefix;
+  }
+  say(line = ""): void {
+    say(`${this.prefix}${line}`.trimEnd());
+  }
+  /** Captured output, as `printf '%s\n' "$(...)" | sed 's/^/   /'` shows it. */
+  indent(text: string): void {
+    for (const line of text.replace(/\n+$/, "").split("\n")) this.say(`   ${line}`);
+  }
 }
+
+export const indent = (text: string) => new Log().indent(text);
 
 /** Streamed output, indented line by line as it comes. */
 class Indenter {
   private rest = "";
+  private readonly log: Log;
+  constructor(log: Log) {
+    this.log = log;
+  }
   write(chunk: Buffer): void {
     const lines = (this.rest + chunk.toString("utf8")).split("\n");
     this.rest = lines.pop() ?? "";
-    for (const line of lines) say(`   ${line}`);
+    for (const line of lines) this.log.say(`   ${line}`);
   }
   end(): void {
-    if (this.rest) say(`   ${this.rest}`);
+    if (this.rest) this.log.say(`   ${this.rest}`);
     this.rest = "";
   }
 }
@@ -66,7 +82,7 @@ export interface Ran {
 export function run(
   cmd: string,
   args: string[],
-  o: { cwd?: string; env?: NodeJS.ProcessEnv; stdin?: "ignore" | "inherit"; out?: Out; err?: Out } = {},
+  o: { cwd?: string; env?: NodeJS.ProcessEnv; stdin?: "ignore" | "inherit"; out?: Out; err?: Out; log?: Log } = {},
 ): Promise<Ran> {
   const outMode = o.out ?? "keep";
   const errMode = o.err ?? "show";
@@ -74,7 +90,7 @@ export function run(
   return new Promise((resolve) => {
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    const indenter = new Indenter();
+    const indenter = new Indenter(o.log ?? new Log());
     const done = (status: number) => {
       children.delete(child);
       indenter.end();

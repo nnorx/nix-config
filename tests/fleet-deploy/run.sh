@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Runs pkgs/fleet-deploy/ against stubbed hosts, nix, cache and GitHub
 # (./stub.sh), with real git in temporary repositories, and checks what it did.
-# fleet-deploy acts on the Pis, and these are its guards: hosts in their
-# nightly order, a typed name where the brief says `be there` or there is no
+# fleet-deploy acts on the Pis, and these are its guards: every answer given
+# at the plan, a typed name where the brief says `be there` or there is no
 # brief, staged reboots included, holds left alone and reachable without
-# GitHub, the first failure or newly failed unit stopping the rest, the wait
-# for the cache through GitHub's errors, a reboot seen to happen, the window's
-# own reboot waited for, ssh kept off the prompts' stdin, and main moving
-# underneath it.
+# GitHub, the canary first, a failure or newly failed unit starting nothing
+# more, the wait for the cache through GitHub's errors, a reboot seen to
+# happen, the window's own reboot waited for, ssh kept off the prompt's stdin,
+# and main moving underneath it.
 # scripts/preflight-tests.sh runs it after the night-shift dispatcher's tests.
 #
 # Each case is a directory of its own, $FD, holding the hosts' state and the
 # stubs' answers, and a clone of a three-commit repository whose origin's path
-# names nnorx/nix-config, as fleet-deploy checks. Answers to its prompts come
-# on stdin, a line each.
+# names nnorx/nix-config, as fleet-deploy checks. The answer to its one
+# question comes on stdin.
 #
 # One line per case, then the failures. FLEET_DEPLOY_SCRIPT names the script
 # under test, by default this checkout's. FLEET_DEPLOY_TESTS_KEEP=1 keeps every
@@ -86,17 +86,17 @@ begin() {
   done
 }
 
-# brief <level> [host]: a brief whose finding for host (default lifeline) has
-# that level.
+# brief <level> [host] [area]: a brief whose finding for host (default
+# lifeline) has that level, and is about that area, reboot for a new kernel.
 brief() {
-  jq -n --arg level "$1" --arg h "${2:-lifeline}" '{
+  jq -n --arg level "$1" --arg h "${2:-lifeline}" --arg area "${3:-stub}" '{
     verdict: {level: $level},
     configs: [{name: "lifeline", state: "changed"}, {name: "core4", state: "changed"}, {name: "core5", state: "changed"}],
-    hosts: {($h): {findings: [{level: $level, area: "stub"}]}},
+    hosts: {($h): {findings: [{level: $level, area: $area}]}},
     plan: []}' >"$c/brief.json"
 }
 
-# run [args...] <<<answers: the script, from the case's checkout, its output
+# run [args...] <<<answer: the script, from the case's checkout, its output
 # in $c/out and its exit code in $status.
 run() {
   status=0
@@ -131,9 +131,10 @@ case_() {
 # --- Cases -------------------------------------------------------------------
 
 source "$here/brief.sh"
+source "$here/plan.sh"
 
 t_routine() {
-  run <<<$'y\ny\ny'
+  run <<<y
   expect_status 0
   expect_upgrades lifeline core4 core5
   # In the nightly order, and one brief for the one revision they all run.
@@ -151,7 +152,7 @@ t_no_answer_skips() {
 
 t_held_left_alone() {
   echo yes >"$c/core4/hold"
-  run <<<$'y\ny'
+  run <<<y
   expect_status 0
   expect_upgrades lifeline core5
   expect_out "fleet-deploy release core4"
@@ -168,7 +169,7 @@ t_on_main_left_alone() {
 
 t_failure_stops_the_rest() {
   touch "$c/lifeline/upgrade-fails"
-  run <<<$'y\ny\ny'
+  run <<<y
   expect_status 1
   expect_upgrades lifeline
   expect_out "stand-in upgrade failed"
@@ -176,7 +177,7 @@ t_failure_stops_the_rest() {
 
 t_failed_units_stop_the_rest() {
   echo "unbound.service" >"$c/lifeline/fails-during"
-  run <<<$'y\ny\ny'
+  run <<<y
   expect_status 1
   expect_upgrades lifeline
   expect_out "failed during the deploy: unbound.service"
@@ -185,7 +186,7 @@ t_failed_units_stop_the_rest() {
 t_failed_after_reboot_stops() {
   touch "$c/lifeline/kernel"
   echo "unbound.service" >"$c/lifeline/fails-during"
-  run <<<$'y\ny\ny\ny'
+  run <<<'y reboot'
   expect_status 1
   expect_upgrades lifeline
   expect_out "failed during the deploy: unbound.service"
@@ -194,7 +195,7 @@ t_failed_after_reboot_stops() {
 # A unit failed before the deploy is shown, and does not stop the rest.
 t_failed_before_goes_on() {
   echo "backup.service" >"$c/lifeline/failed"
-  run <<<$'y\ny\ny'
+  run <<<y
   expect_status 0
   expect_upgrades lifeline core4 core5
   expect_out "still failed, as before the deploy: backup.service"
@@ -203,7 +204,7 @@ t_failed_before_goes_on() {
 # Real ssh reads stdin unless given -n, and so does the stub: answers given up
 # front must still reach the prompts.
 t_ssh_leaves_answers() {
-  run <<<$'y\ny\ny'
+  run <<<y
   grep '^ssh ' "$c/log" | grep -qv -- ' -n ' && fail "an ssh without -n"
   expect_upgrades lifeline core4 core5
 }
@@ -246,20 +247,10 @@ t_cache_api_errors_keep_waiting() {
   expect_out "GitHub did not say"
 }
 
-t_staged_reboot() {
-  touch "$c/lifeline/kernel"
-  run lifeline <<<$'y\ny'
-  expect_status 0
-  expect_upgrades lifeline
-  grep -q 'deploy@lifeline reboot' "$c/log" || fail "no reboot"
-  [[ $(<"$c/lifeline/revision") == "$main" ]] || fail "lifeline did not boot main"
-  expect_out "lifeline is down"
-}
-
 # ssh's 255 from a request that never arrived: the host never goes down.
 t_lost_reboot_caught() {
   touch "$c/lifeline/kernel" "$c/lifeline/reboot-lost"
-  run <<<$'y\ny\ny\ny'
+  run <<<'y reboot'
   expect_status 1
   expect_upgrades lifeline
   expect_out "did not reboot"
@@ -288,40 +279,9 @@ t_window_crossing_midnight() {
   expect_out "scheduled its own reboot"
 }
 
-# A staged main is a reboot into a new kernel: the brief still decides whether
-# the name must be typed.
-t_staged_only_needs_brief() {
-  brief "be there"
-  echo "$main" >"$c/lifeline/next-boot"
-  echo yes >"$c/lifeline/staged"
-  run lifeline <<<"y"
-  expect_status 0
-  grep -q 'deploy@lifeline reboot' "$c/log" && fail "rebooted on a y"
-  [[ $(evals) == 2 ]] || fail "no brief"
-  true
-}
-
-t_staged_declined() {
-  touch "$c/lifeline/kernel"
-  run <<<$'y\nn\ny\ny'
-  expect_status 0
-  expect_upgrades lifeline core4 core5
-  grep -q 'deploy@lifeline reboot' "$c/log" && fail "rebooted without a yes"
-  expect_out "left staged"
-}
-
-t_staged_only_offers_reboot() {
-  echo "$main" >"$c/lifeline/next-boot"
-  echo yes >"$c/lifeline/staged"
-  run lifeline <<<"y"
-  expect_status 0
-  expect_upgrades
-  grep -q 'deploy@lifeline reboot' "$c/log" || fail "no reboot"
-}
-
 t_main_moved_stops() {
   echo "$other" >"$c/lifeline/upgrade-lands"
-  run <<<$'y\ny\ny'
+  run <<<y
   expect_status 1
   expect_upgrades lifeline
   expect_out "not main"

@@ -13,6 +13,7 @@
 #   $FD/<host>/self-reboots     and then reboots by itself, as in the window
 #   $FD/<host>/upgrade-fails    its upgrade fails
 #   $FD/<host>/upgrade-lands    its upgrade lands here instead of on main
+#   $FD/<host>/upgrade-waits    its upgrade runs until fleet-deploy prints this
 #   $FD/<host>/fails-during     a unit that fails once main is running
 #   $FD/<host>/reboot-lost      a reboot request that never reaches it
 #   $FD/<host>/down             how many more status calls it is down for
@@ -77,6 +78,11 @@ case $tool in
     case $verb in
       status) host_status "$host" ;;
       upgrade)
+        if [[ -e $h/upgrade-waits ]]; then
+          for ((i = 0; i < 5000; i++)); do
+            ! grep -qF -- "$(<"$h/upgrade-waits")" "$FD/out" || break
+          done
+        fi
         if [[ -e $h/upgrade-fails ]]; then
           echo "stand-in upgrade failed" >&2
           exit 1
