@@ -139,10 +139,10 @@ in
         vault.fail("ls /srv/snapshots | grep -q '^backups'")
 
     with subtest("the monthly scrub: its timer, and a run over the array"):
-        vault.succeed("systemctl list-timers btrfs-scrub-srv-top.timer | grep -q btrfs-scrub-srv-top.service")
-        vault.succeed("systemctl start btrfs-scrub-srv-top.service")
-        vault.wait_until_fails("systemctl is-active btrfs-scrub-srv-top.service", timeout=60)
-        assert vault.succeed("systemctl show -P Result btrfs-scrub-srv-top.service").strip() == "success"
+        vault.succeed("systemctl list-timers btrfs-scrub@srv-top.timer | grep -q btrfs-scrub@srv-top.service")
+        vault.succeed("systemctl start btrfs-scrub@srv-top.service")
+        vault.wait_until_fails("systemctl is-active btrfs-scrub@srv-top.service", timeout=60)
+        assert vault.succeed("systemctl show -P Result btrfs-scrub@srv-top.service").strip() == "success"
         vault.succeed("btrfs scrub status /srv/top | grep -q 'no errors found'")
         assert 'fleet_array_scrub_last_end_timestamp_seconds{result="completed"}' in state()
 
@@ -155,8 +155,8 @@ in
         vault.fail("runuser -u vault -- touch /srv/music/f")
         vault.fail("systemctl is-active array-modes.service")
         # Together, so they wait out the missing drive's timeout once.
-        vault.fail("systemctl start btrbk.service btrfs-scrub-srv-top.service")
-        for unit in ("btrbk", "btrfs-scrub-srv-top"):
+        vault.fail("systemctl start btrbk.service btrfs-scrub@srv-top.service")
+        for unit in ("btrbk", "btrfs-scrub@srv-top"):
             assert vault.succeed(f"systemctl show -P ExecMainStartTimestampMonotonic {unit}.service").strip() == "0"
         vault.fail("find /srv/top /srv/snapshots -mindepth 1 | grep -q .")
         # From the survivor and the root, not /srv: the scrub still shows.

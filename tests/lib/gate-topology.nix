@@ -183,6 +183,8 @@ rec {
       services.kea.dhcp4.enable = lib.mkIf (!dhcp) (lib.mkForce false);
 
       networking = {
+        # As modules/firewall.nix pins it, which this topology does not import.
+        firewall.checkReversePath = true;
         useDHCP = false;
         interfaces.${gate.wanIface} =
           if dhcp then

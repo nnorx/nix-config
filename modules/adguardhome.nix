@@ -21,12 +21,10 @@ let
   cfg = config.services.adguardhome;
 
   # Reproduces what the upstream module writes to the store, with the real hash
-  # in place of the sentinel. `http.address` mirrors the module's own injection.
-  # JSON is a subset of YAML, so AdGuard parses this.
+  # in place of the sentinel. JSON is a subset of YAML, so AdGuard parses this.
   renderedConfig = builtins.toJSON (
     cfg.settings
     // {
-      http.address = "${cfg.host}:${toString cfg.port}";
       users = [
         {
           name = adminUser;
@@ -297,7 +295,7 @@ let
       tmp=$(mktemp -p ${textfileDir})
       trap 'rm -f "$tmp"' EXIT
 
-      api="http://127.0.0.1:${toString cfg.port}/control"
+      api="http://127.0.0.1:${toString net.ports.adguardWeb}/control"
       get() { curl -sf --max-time 10 --netrc-file "$CREDENTIALS_DIRECTORY/netrc" "$@"; }
 
       # The query log's blocked entries, a page at a time from the newest,
@@ -366,8 +364,8 @@ in
   #
   # The unlogged segments' among them, kept for the journal's month, not the
   # query log's 84 hours. AdGuard has no setting below its whole log, and it
-  # writes every level to stderr, so the journal holds all of it at info and
-  # LogLevelMax= would drop its real errors too. journald drops only these
+  # writes every level to its output, so the journal holds all of it at info
+  # and LogLevelMax= would drop its real errors too. journald drops only these
   # lines instead. What they told is in fleet_adguard_upstream_responses_total:
   # AdGuard asks its fallback after each such failure, so the fallback's share
   # is the same signal, counted. docs/privacy.md, "work and household are
@@ -379,11 +377,10 @@ in
   services.adguardhome = {
     enable = true;
     mutableSettings = false;
-    host = "0.0.0.0";
-    port = net.ports.adguardWeb;
     openFirewall = false; # Managed per-interface in host config
 
     settings = {
+      http.address = "0.0.0.0:${toString net.ports.adguardWeb}";
       users = [
         {
           name = adminUser;
@@ -448,7 +445,11 @@ in
       # segments' rules.
       # Off is the default; it is written down so turning it on is a visible
       # change rather than a flag left behind after a debugging session.
-      log.verbose = false;
+      # A log section without `enabled` turns AdGuard's whole log off.
+      log = {
+        enabled = true;
+        verbose = false;
+      };
 
       dns = {
         bind_hosts = [ "0.0.0.0" ];

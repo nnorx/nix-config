@@ -124,10 +124,10 @@ in
   # The fleet cap is 200M, sized for SD-card wear. gate has NVMe with 218G
   # free and is the host whose logs are worth having: a week of firewall drops
   # and DHCP churn is the evidence for every question this box will raise.
-  services.journald.extraConfig = lib.mkForce ''
-    SystemMaxUse=2G
-    MaxRetentionSec=3month
-  '';
+  services.journald.settings.Journal = {
+    SystemMaxUse = lib.mkForce "2G";
+    MaxRetentionSec = lib.mkForce "3month";
+  };
 
   # i226 link flapping under ASPM is a known failure on these NICs, and
   # diagnosing it needs the driver's firmware revision and the PCI stepping.

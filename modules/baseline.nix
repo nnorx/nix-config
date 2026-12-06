@@ -108,8 +108,8 @@ in
   services.avahi.enable = false;
 
   # Capped for SD cards; gate, on NVMe, raises it.
-  services.journald.extraConfig = ''
-    SystemMaxUse=200M
-    MaxRetentionSec=1month
-  '';
+  services.journald.settings.Journal = {
+    SystemMaxUse = "200M";
+    MaxRetentionSec = "1month";
+  };
 }

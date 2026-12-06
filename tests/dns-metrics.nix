@@ -406,7 +406,7 @@ in
         stats = adguard()
         assert one(stats, "fleet_adguard_upstream_responses_total", upstream="fallback") >= 1
         # Each failed exchange with Unbound wrote the name to AdGuard's
-        # stderr, and journald dropped the line. The rest of AdGuard's log is
+        # output, and journald dropped the line. The rest of AdGuard's log is
         # still there, so the filter is not dropping everything. --sync waits
         # for journald to take in what was written before it.
         resolver.succeed("journalctl --sync")

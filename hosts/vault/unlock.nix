@@ -107,7 +107,6 @@ in
   };
 
   boot.initrd = {
-    systemd.enable = true;
     availableKernelModules = [ "igb" ];
     systemd.network = {
       enable = true;

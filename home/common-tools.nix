@@ -32,15 +32,19 @@
     defaultCommand = "fd --type f --hidden --follow --exclude .git";
 
     # Ctrl+T to find files
-    fileWidgetCommand = "fd --type f --hidden --follow --exclude .git";
-    fileWidgetOptions = [ "--preview 'bat --color=always --style=numbers --line-range=:500 {}'" ];
+    fileWidget = {
+      command = "fd --type f --hidden --follow --exclude .git";
+      options = [ "--preview 'bat --color=always --style=numbers --line-range=:500 {}'" ];
+    };
 
     # Alt+C to cd into directories
-    changeDirWidgetCommand = "fd --type d --hidden --follow --exclude .git";
-    changeDirWidgetOptions = [ "--preview 'tree -C {} | head -200'" ];
+    changeDirWidget = {
+      command = "fd --type d --hidden --follow --exclude .git";
+      options = [ "--preview 'tree -C {} | head -200'" ];
+    };
 
     # Ctrl+R for history (default)
-    historyWidgetOptions = [
+    historyWidget.options = [
       "--sort"
       "--exact"
     ];
