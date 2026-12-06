@@ -4,7 +4,7 @@
 // which must fetch, a local bare one: an insteadOf mapping instead would hide
 // the GitHub URL from `git remote get-url`.
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ago, BRANCH, type Case, kase, type Logged, NAME } from "./harness.ts";
 
@@ -70,6 +70,40 @@ kase("land_dirty", "land: a change not committed: all kept", async (c) => {
   assert.ok(existsSync(`${wt}/notes.txt`), "the change itself kept");
   assert.ok(c.comments().includes("?? notes.txt"), "the comment names the file");
 });
+
+/** An untracked file in the worktree, of mode 0444 unless writable. */
+function untracked(wt: string, name: string, content = "", writable = false): void {
+  writeFileSync(`${wt}/${name}`, content);
+  chmodSync(`${wt}/${name}`, writable ? 0o644 : 0o444);
+}
+
+kase("land_placeholders", "land: only the sandbox's empty read-only placeholders left: all removed, Done", async (c) => {
+  const wt = mergedHandoff(c);
+  untracked(wt, ".bashrc");
+  untracked(wt, ".vscode");
+  assert.equal((await c.ns(["run"])).status, 0);
+  assert.ok(!existsSync(wt), "the worktree removed");
+  assert.ok(!c.branchExists(BRANCH), "the branch deleted");
+  assert.equal(c.count((l) => l.tool === "claude" && l.args?.join(" ") === "rm job-1"), 1, "the session removed");
+  assert.equal(c.stateName(), "Done");
+});
+
+for (const [name, what, make] of [
+  ["land_empty_writable", "an empty writable file", (wt: string) => untracked(wt, ".bashrc", "", true)],
+  ["land_readonly_content", "a read-only file with content", (wt: string) => untracked(wt, ".bashrc", "alias x=y\n")],
+  ["land_link_placeholder", "a link to an empty read-only file", (wt: string) => {
+    untracked(wt, ".zshrc");
+    symlinkSync(".zshrc", `${wt}/.bashrc`);
+  }],
+] as const) {
+  kase(name, `land: ${what}: all kept`, async (c) => {
+    const wt = mergedHandoff(c);
+    make(wt);
+    assert.equal((await c.ns(["run"])).status, 0);
+    kept(c, wt, "it has changes not committed:");
+    assert.ok(c.comments().includes("?? .bashrc"), "the comment names it");
+  });
+}
 
 kase("land_busy", "land: a session still running: all kept", async (c) => {
   const wt = mergedHandoff(c);
