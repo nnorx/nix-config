@@ -440,6 +440,10 @@
     # core5's DNS and ICMP probes, on its loopback (modules/blackbox.nix).
     blackboxExporter = 9115;
 
+    # Immich and its machine learning, on vault's loopback (hosts/vault/immich.nix).
+    immich = 2283;
+    immichMachineLearning = 3003;
+
     # Drives' health logs (modules/smartctl.nix): on the collector's loopback,
     # and on each other driveHealthTarget's address.
     smartctlExporter = 9633;

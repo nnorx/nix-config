@@ -1,13 +1,16 @@
 # vault's Immich (hosts/vault/immich.nix): with the array missing it waits,
-# writing nothing to the folder beneath. With it, a photo lands in a dated
+# writing nothing to the folder beneath, and fleet-immich does not mount it.
+# Mounting the array starts it, and a photo lands in a dated
 # folder on the array, its thumbnails on flash, and the nightly dump on the
 # array, whose time fleet-immich writes.
 #
 # The array's photos subvolume is an ext4 disk that appears once formatted.
 # Machine learning is off: its models come from the internet.
-{ ... }:
+{ net }:
 {
   name = "vault-immich";
+
+  node.specialArgs = { inherit net; };
 
   nodes.vault =
     { lib, pkgs, ... }:
@@ -56,7 +59,8 @@
   testScript = ''
     import json
 
-    api = "http://localhost:2283/api"
+    port = ${toString net.ports.immich}
+    api = f"http://localhost:{port}/api"
 
     vault.wait_for_unit("multi-user.target")
 
@@ -64,11 +68,15 @@
         vault.wait_until_fails("systemctl list-jobs | grep -q photos", timeout=60)
         vault.fail("systemctl is-active immich-server")
         vault.succeed("test -z \"$(ls -A /srv/photos)\"")
+        vault.succeed("systemctl start fleet-immich")
+        vault.fail("findmnt /srv/photos")
+        vault.fail("test -e /run/fleet-metrics/immich.prom")
 
     with subtest("the array: Immich owns its folder and serves"):
         vault.succeed("mkfs.ext4 -q -L photos /dev/vdb", "udevadm settle")
-        vault.succeed("systemctl start immich-server")
-        vault.wait_for_open_port(2283)
+        vault.succeed("systemctl start srv-photos.mount")
+        vault.wait_for_unit("immich-server")
+        vault.wait_for_open_port(port)
         vault.succeed("findmnt /srv/photos")
         assert vault.succeed("stat -c '%U %a' /srv/photos").strip() == "immich 700"
 
@@ -87,8 +95,10 @@
 
     with subtest("the dump lands on the array, and fleet-immich writes its time"):
         vault.succeed("systemctl start fleet-immich")
-        first = vault.succeed("cat /run/fleet-metrics/immich.prom")
-        assert "fleet_immich_dump_last_timestamp_seconds " in first, first
+        # Before the first dump, the folder's birth: neither never nor stale.
+        born = vault.succeed("stat -c %W /srv/photos/backups").strip()
+        assert born != "0", born
+        vault.succeed(f"grep -qx 'fleet_immich_dump_last_timestamp_seconds {born}' /run/fleet-metrics/immich.prom")
         vault.succeed(f"curl -sf -X PUT {auth} --json '{{\"command\": \"start\"}}' {api}/jobs/backupDatabase")
         vault.wait_until_succeeds("ls /srv/photos/backups/immich-db-backup-*.sql.gz", timeout=120)
         newest = vault.succeed("stat -c %Y /srv/photos/backups/immich-db-backup-*.sql.gz").strip()

@@ -28,6 +28,7 @@ Privacy project.
 | servers | Switch and AP | Ubiquiti | Dropped at gate, NTP aside |
 | core5 | Home Assistant weather | api.met.no | |
 | core5 | Companion app notifications | Home Assistant's push relay | |
+| vault | Immich's machine-learning models | Hugging Face | Once per model |
 | guest segment | All of its DNS | Cloudflare and Quad9 | |
 | forge | Firefox, Brave | Mozilla, Brave | Telemetry and crash reports off by policy |
 | forge | VS Code | Microsoft, the extension marketplace | Telemetry off |
@@ -227,6 +228,12 @@ asks api.met.no hourly for the forecast at the home location.
 Its integrations are `default_config`'s less the two that call Home
 Assistant's servers, `cloud` and `homeassistant_alerts`
 (`tests/home-assistant.nix`).
+
+## vault
+
+**Immich's machine learning** (`hosts/vault/immich.nix`) fetches each face
+and search model from Hugging Face when a job first needs it, then keeps it.
+No photo or result leaves.
 
 ## forge
 

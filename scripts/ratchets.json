@@ -1,5 +1,5 @@
 {
-  "prose": 31829,
+  "prose": 31877,
   "comments": {
     "nix": 24.6,
     "sh": 18.4
@@ -41,6 +41,9 @@
     "core5/prometheus-smartctl-exporter.service": 2.1,
     "vault/sshd.service": 9.4,
     "vault/prometheus-node-exporter.service": 3.1,
-    "vault/prometheus-smartctl-exporter.service": 2.1
+    "vault/prometheus-smartctl-exporter.service": 2.1,
+    "vault/immich-server.service": 3.3,
+    "vault/immich-machine-learning.service": 3.2,
+    "vault/postgresql.service": 1.3
   }
 }

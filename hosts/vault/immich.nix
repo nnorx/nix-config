@@ -5,6 +5,7 @@
 {
   lib,
   pkgs,
+  net,
   ...
 }:
 let
@@ -18,7 +19,9 @@ let
   textfileDir = "/run/fleet-metrics";
 
   # When Immich last dumped its database, for ImmichDumpStale. Before the
-  # first dump, when it made the folder, so a new install is not stale.
+  # first dump, when it made the folder: its birth, which a failed dump's
+  # temporary file does not move, so a new install is not stale and one that
+  # never dumps becomes so. No folder reads as never.
   state = pkgs.writeShellApplication {
     name = "fleet-immich";
     runtimeInputs = [
@@ -26,9 +29,11 @@ let
       pkgs.findutils
     ];
     text = ''
-      [ -d ${dumps} ] || exit 0
-      newest=$(find ${dumps} -maxdepth 1 -name 'immich-db-backup-*.sql.gz' -printf '%T@\n' | sort -n | tail -n 1)
-      [ -n "$newest" ] || newest=$(stat -c %Y ${dumps})
+      newest=0
+      if [ -d ${dumps} ]; then
+        newest=$(find ${dumps} -maxdepth 1 -name 'immich-db-backup-*.sql.gz' -printf '%T@\n' | sort -n | tail -n 1)
+        [ -n "$newest" ] || newest=$(stat -c %W ${dumps})
+      fi
       tmp=$(mktemp -p ${textfileDir})
       {
         echo '# HELP fleet_immich_dump_last_timestamp_seconds When Immich last dumped its database.'
@@ -43,6 +48,9 @@ in
 {
   services.immich = {
     enable = true;
+    port = net.ports.immich;
+    environment.IMMICH_MACHINE_LEARNING_URL = lib.mkForce "http://localhost:${toString net.ports.immichMachineLearning}";
+    machine-learning.environment.IMMICH_PORT = lib.mkForce (toString net.ports.immichMachineLearning);
     mediaLocation = media;
     # Declared, so the admin page shows them read-only.
     settings = {
@@ -75,7 +83,15 @@ in
         };
       });
 
+  # Fixed, since the array outlives the SSD: after a reinstall, or a restore
+  # from an offsite drive, its files' numeric owner is still Immich.
+  users.users.immich.uid = 390;
+  users.groups.immich.gid = 390;
+
   systemd.services.immich-server = {
+    # Started by the mount, not the boot, as array.nix's units are: a drive
+    # missing leaves nothing waiting on it.
+    wantedBy = lib.mkForce [ "srv-photos.mount" ];
     # Without the array, ${media} is an empty folder on the SSD.
     unitConfig.RequiresMountsFor = [
       media
@@ -97,7 +113,8 @@ in
   systemd.tmpfiles.settings.fleet-metrics.${textfileDir}.d.mode = "0755";
   systemd.services.fleet-immich = {
     description = "Write Immich's last database dump for node_exporter";
-    unitConfig.RequiresMountsFor = media;
+    # Reads the array when it is there and never mounts it, as fleet-btrfs.
+    unitConfig.ConditionPathIsMountPoint = media;
     serviceConfig = import ../../lib/hardening.nix // {
       Type = "oneshot";
       ExecStart = lib.getExe state;
