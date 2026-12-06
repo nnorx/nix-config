@@ -126,30 +126,45 @@ const MARK = new Map<string, (s: string) => string>([
   ["pending", (s) => yellow(`• ${s}`)],
 ]);
 
+/** A check as gh lists it: its name, raw, and its bucket. */
+export interface Check {
+  label: string;
+  bucket: string;
+}
+
+/**
+ * The PR's checks, and what gh said on stderr. Whether one passed is its
+ * bucket, whatever gh exits with: asked for JSON, it exits 0 for any. An
+ * answer that does not parse is no checks.
+ */
+export function listChecks(pr: string): { checks: Check[]; said: string } {
+  const r = spawnSync("gh", ["pr", "checks", pr, "--json", "name,workflow,bucket"], { stdio: ["ignore", "pipe", "pipe"] });
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse((r.stdout ?? "").toString("utf8"));
+  } catch {
+    parsed = [];
+  }
+  const checks = (Array.isArray(parsed) ? (parsed as (Record<string, unknown> | null)[]) : []).map((c) => {
+    const field = (key: string) => String(c?.[key] ?? "");
+    return { label: field("workflow") ? `${field("workflow")} / ${field("name")}` : field("name"), bucket: field("bucket") };
+  });
+  return { checks, said: (r.stderr ?? "").toString("utf8").trim() };
+}
+
 /**
  * The PR's checks, a line each. Their names come from workflow files, which
  * the branch can change, so they are read as data and shown escaped rather
- * than printed as gh prints them. Whether they passed is each one's bucket,
- * whatever gh exits with: asked for JSON, it exits 0 for any.
+ * than printed as gh prints them.
  */
 export function showChecks(pr: string): Flag[] {
-  const r = spawnSync("gh", ["pr", "checks", pr, "--json", "name,workflow,bucket"], { stdio: ["ignore", "pipe", "pipe"] });
-  let checks: unknown;
-  try {
-    checks = JSON.parse(r.stdout.toString("utf8"));
-  } catch {
-    checks = [];
-  }
-  if (!Array.isArray(checks) || !checks.length) {
-    const said = (r.stderr ?? "").toString("utf8").trim();
+  const { checks, said } = listChecks(pr);
+  if (!checks.length) {
     return [{ what: "gh listed no checks:", lines: said ? said.split("\n").map(visible) : [] }];
   }
   let control = false;
   let unpassed = false;
-  for (const c of checks as (Record<string, unknown> | null)[]) {
-    const field = (key: string) => String(c?.[key] ?? "");
-    const label = field("workflow") ? `${field("workflow")} / ${field("name")}` : field("name");
-    const bucket = field("bucket");
+  for (const { label, bucket } of checks) {
     const shown = visible(label);
     if (shown !== label) control = true;
     if (bucket !== "pass" && bucket !== "skipping") unpassed = true;

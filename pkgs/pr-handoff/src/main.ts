@@ -1,15 +1,17 @@
 // Publishes a PR that Claude Code prepared but cannot push, and squash-merges
 // it. See home/pr-handoff.nix.
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { die, Exit, Fatal, maybe, must, mustShow, onPath, page, say, shown, tryRun, Tty } from "./proc.ts";
 import { bold, dim, rule, yellow } from "../../night-shift/src/style.ts";
 import { checkCommits, type Flag, type Handoff, lfsconfigMoved, plain, readHandoff, show, showChecks, showFlags, watched } from "./review.ts";
+import { waitForChecks } from "./wait.ts";
 
 const USAGE = `usage: pr-handoff [--base <branch>] [--force-with-lease]
            push this branch and open its PR, or update the open one
+           and, with its squash message ready, offer to wait for checks and merge
        pr-handoff merge <number>
            squash-merge a PR with its prepared message, delete the branch,
            and fast-forward the checkout that has its base out
@@ -22,6 +24,21 @@ class Usage extends Error {}
 
 const short = (sha: string) => sha.slice(0, 7);
 
+// The terminal, opened at the first question and held for the run, so a file
+// standing in for it is read on from one question to the next.
+// PR_HANDOFF_TTY is for tests/pr-handoff/run.sh.
+let tty: Tty | undefined | null = null;
+
+/** The answer to prompt, or "" with no terminal or no answer. */
+function ask(prompt: string): string {
+  if (tty === null) tty = Tty.open(process.env.PR_HANDOFF_TTY || "/dev/tty");
+  if (!tty) return "";
+  process.stdout.write(prompt);
+  return tty.line() ?? "";
+}
+
+const yes = (reply: string) => /^(y|yes)$/i.test(reply);
+
 /**
  * Yes or no. `d` pages through the change in full before asking again, and
  * `g` opens it in GitLens, where it is easier to move between files. The
@@ -29,21 +46,12 @@ const short = (sha: string) => sha.slice(0, 7);
  * out under Nick's name.
  */
 async function confirm(question: string, into: string, tip: string, diff: string[]): Promise<boolean> {
-  // PR_HANDOFF_TTY is for tests/pr-handoff/run.sh.
-  const tty = Tty.open(process.env.PR_HANDOFF_TTY || "/dev/tty");
-  if (!tty) return false;
-  try {
-    for (;;) {
-      process.stdout.write(`${question} [y/N/d=diff/g=GitLens] `);
-      const reply = tty.line();
-      if (reply === undefined) return false;
-      if (/^(y|yes)$/i.test(reply)) return true;
-      if (/^d$/i.test(reply)) await page(diff);
-      else if (/^g$/i.test(reply)) gitlens(into, tip);
-      else return false;
-    }
-  } finally {
-    tty.close();
+  for (;;) {
+    const reply = ask(`${question} [y/N/d=diff/g=GitLens] `);
+    if (yes(reply)) return true;
+    if (/^d$/i.test(reply)) await page(diff);
+    else if (/^g$/i.test(reply)) gitlens(into, tip);
+    else return false;
   }
 }
 
@@ -102,6 +110,18 @@ function remoteHead(branch: string): string {
   return "";
 }
 
+/**
+ * The number, state and base of the newest PR from branch, as GitHub answers,
+ * which may be closed or merged; empty strings for none.
+ */
+function newestPr(branch: string): [string, string, string] {
+  const info = tryRun("gh", ["pr", "view", branch, "--json", "number,state,baseRefName", "-q", '"\\(.number) \\(.state) \\(.baseRefName)"'], {
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const [number = "", state = "", base = ""] = info.status === 0 ? info.stdout.toString("utf8").trim().split(/\s+/) : [];
+  return [number, state, base];
+}
+
 function withBody<T>(h: Handoff, use: (file: string) => T): T {
   const tmp = mkdtempSync(`${tmpdir()}/pr-handoff.`);
   try {
@@ -126,11 +146,7 @@ async function publish(dir: string, args: string[]): Promise<void> {
   if (branch === fallback) die(`on ${branch}; publish from a feature branch`);
   const h = readHandoff(dir, `${dir}/${branch}.md`);
 
-  // gh finds the newest PR from this branch, which may be closed or merged.
-  const info = tryRun("gh", ["pr", "view", branch, "--json", "number,state,baseRefName", "-q", '"\\(.number) \\(.state) \\(.baseRefName)"'], {
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const [number = "", state = "", prBase = ""] = info.status === 0 ? info.stdout.toString("utf8").trim().split(/\s+/) : [];
+  const [number, state, prBase] = newestPr(branch);
   let action: string;
   let pr = "";
   if (state === "OPEN") {
@@ -218,6 +234,23 @@ async function publish(dir: string, args: string[]): Promise<void> {
       mustShow("gh", "pr", "create", "--base", base, "--head", branch, "--title", h.head, "--body-file", body);
     }
   });
+
+  // On to the merge only when Claude has written its message too.
+  if (!lstatSync(`${dir}/${branch}.squash.md`, { throwIfNoEntry: false })) return;
+  if (!pr) {
+    const [made, open, into] = newestPr(branch);
+    if (open === "OPEN" && into === base && /^[0-9]+$/.test(made)) pr = made;
+  }
+  say();
+  if (!pr) {
+    say(yellow("GitHub did not name the new PR; pr-handoff merge <number> reviews its merge."));
+    return;
+  }
+  if (!yes(ask("Wait for the checks, then review the merge? [y/N] "))) {
+    say(dim(`pr-handoff merge ${pr} reviews the merge later.`));
+    return;
+  }
+  if (await waitForChecks(pr)) await merge(dir, [pr]);
 }
 
 async function merge(dir: string, args: string[]): Promise<void> {

@@ -2,7 +2,7 @@
   "prose": 31605,
   "comments": {
     "nix": 24.7,
-    "sh": 18.8
+    "sh": 18.5
   },
   "shell": {
     "default": 300,
