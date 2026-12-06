@@ -1,7 +1,8 @@
 # A resolver's DNS metrics, end to end in VMs: core5 can scrape Unbound's
 # exporter and AdGuard's counts on a resolver, nothing else on servers can, the
 # counts answer the DNS dashboard's questions, and the unlogged segments
-# and every client and name stay out of them.
+# and every client and name stay out of them. The resolver also answers the
+# house's services' names, under a stand-in for their domain.
 #
 # `nix build .#checks.x86_64-linux.dns-metrics`. It needs KVM, which forge's
 # daemon has; CI's vm-tests job runs it on pull requests.
@@ -60,9 +61,15 @@ let
   # Test values only: the hosts' own are in sops.
   password = "test-metrics-password";
   hash = "$2y$10$2ZMx0m3OrqiM5BJqcxHoi.ABohczlg1.tMY/tMxZyyCdonshadB6q";
+  domain = "services.example";
+  services = pyList (
+    map (name: ''("${name}", "${net.hosts.${net.services.${name}.host}.ip}")'') (
+      builtins.attrNames net.services
+    )
+  );
 
-  # sops-nix, as far as modules/adguardhome.nix uses it: secrets declared,
-  # and templates written with each placeholder already replaced.
+  # sops-nix, as far as modules/adguardhome.nix and modules/unbound.nix use it:
+  # secrets declared, and templates written with each placeholder replaced.
   sopsStub =
     { lib, pkgs, ... }:
     {
@@ -83,6 +90,15 @@ let
                   type = lib.types.str;
                   default = toString (pkgs.writeText name config.content);
                 };
+                # Read by nothing here: the store copy is world-readable.
+                options.owner = lib.mkOption {
+                  type = lib.types.str;
+                  default = "root";
+                };
+                options.restartUnits = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                };
               }
             )
           );
@@ -92,6 +108,7 @@ let
         adguard-admin-hash = "$2b$10$00000000000000000000000000000000000000000000000000000";
         adguard-metrics-hash = hash;
         adguard-metrics-password = password;
+        services-domain = domain;
       };
     };
 
@@ -390,6 +407,13 @@ in
         querylog = resolver.succeed("curl -sf -u metrics:${password} 'http://127.0.0.1:${toString net.ports.adguardWeb}/control/querylog?limit=1000'")
         assert "blocked.test" in querylog, "the query log is empty"
         assert "${net.resolverProbe}" not in querylog, "the probe is in the query log"
+
+    with subtest("the services' names: each at its host's address, nothing else under the domain"):
+        for name, ip in ${services}:
+            answer = core5.succeed(f"dig +short +time=5 +tries=1 @${resolver.ip} {name}.${domain}").strip()
+            assert answer == ip, f"{name}.${domain}: {answer!r}"
+        for query in ("unknown.${domain}", "_acme-challenge.${domain} TXT"):
+            core5.succeed(f"dig +time=5 +tries=1 @${resolver.ip} {query} | grep -q 'status: NXDOMAIN'")
 
     with subtest("AdGuard down is fleet_adguard_up 0, with no counters"):
         resolver.succeed("systemctl stop adguardhome.service")
