@@ -601,6 +601,14 @@ in
           labels.severity = "warning";
           annotations.summary = "{{ if $labels.drive }}Offsite drive {{ $labels.drive }} has taken no backup from {{ $labels.instance }} in 70 days.{{ else }}No offsite drive has taken a backup from {{ $labels.instance }} in 35 days.{{ end }}";
         }
+        {
+          # Immich dumps its database nightly onto the array (hosts/vault/immich.nix).
+          # Two nights missed, so one slow night is not an alert.
+          alert = "ImmichDumpStale";
+          expr = "time() - max by (instance) (fleet_immich_dump_last_timestamp_seconds) > 2 * 86400";
+          labels.severity = "warning";
+          annotations.summary = "Immich on {{ $labels.instance }} has dumped no database in 2 days.";
+        }
       ];
     }
   ];

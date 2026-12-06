@@ -186,3 +186,18 @@ mount --mkdir -o ro /dev/mapper/<d> /mnt/<d>
 restic -r /mnt/<d>/restic --no-lock snapshots
 restic -r /mnt/<d>/restic --no-lock restore latest --include /run/offsite/source/<subvolume> --target <dir>
 ```
+
+## Photos
+
+Immich (immich.nix), on loopback for the proxy, starts only with the array
+mounted. The first account made on its page is the admin.
+
+| What | Where | Backed up |
+|---|---|---|
+| Originals | `/srv/photos/library/<user>/<YYYY>/<YYYY-MM-DD>/` | Yes |
+| Database | Postgres on the SSD | As dumps, nightly at 02:00, in `/srv/photos/backups` |
+| Thumbnails, transcodes | `/var/lib/immich-derived` | No: regenerated |
+
+**Restoring**: `/srv/photos` back from a drive with Immich stopped, then in
+Immich, Administration, Maintenance, "Restore database backup" (on a new
+install, "Restore from backup"), then Job Queues, "Generate Thumbnails".

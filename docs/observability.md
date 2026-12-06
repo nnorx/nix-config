@@ -65,6 +65,7 @@ collector, from `/run/fleet-metrics`:
 | `fleet_array_*` | vault | `fleet-btrfs` | 5 minutes |
 | `fleet_tang_binding_*` | vault | `fleet-tang-binding` | A day |
 | `fleet_offsite_last_success_timestamp_seconds` | vault | `offsite-drive@`, and `fleet-offsite` at boot | Each drive's run |
+| `fleet_immich_dump_last_timestamp_seconds` | vault | `fleet-immich` | An hour |
 
 Metrics carry totals and names, never a client, a domain, a MAC address or a
 drive's serial number. The scrape drops the last two, and AdGuard's leave out
@@ -187,6 +188,7 @@ revision, root device, last upgrade and failed units.
 | `WireGuardPeerSilent` | A peer has not connected in 90 days | info | Review it, or revoke it in `lib/wireguard-keys.nix` |
 | `ScrubStale` | No completed array scrub in 40 days | warning | `btrfs scrub status /srv/top` on vault |
 | `BackupStale` | No offsite drive run in 35 days, or one drive in 70 | warning | Plug in the drive that is due (vault.md, "Offsite drives") |
+| `ImmichDumpStale` | Immich has dumped no database in 2 days | warning | `journalctl -u immich-server` on vault, and `/srv/photos/backups` |
 | `SudoFailed` | sudo refused a password in 15 minutes | critical | Its `sudo` lines, as in Logs |
 | `Fail2banBan` | fail2ban banned an address in 15 minutes | warning | Its `fail2ban` lines |
 | `HostUserLogin` | An SSH login as the host's user in the hour | info | Its `sshd-session` lines |

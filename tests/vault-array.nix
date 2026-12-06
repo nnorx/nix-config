@@ -12,13 +12,14 @@ let
     "music"
     "phones"
   ];
+  # Its owner is Immich's to set (tests/vault-immich.nix).
+  taken = [ "photos" ];
   closed = [
-    "photos"
     "backups"
     "snapshots"
   ];
   array = ../hosts/vault/array.nix;
-  subvolumes = shared ++ closed;
+  subvolumes = shared ++ taken ++ closed;
 in
 {
   name = "vault-array";

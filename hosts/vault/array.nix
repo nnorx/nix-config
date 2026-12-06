@@ -20,16 +20,17 @@ let
   key = "/var/lib/nas-keys/array.key";
 
   # Each subvolume's root, set once mounted: `shared` ones are for vault's
-  # user over SFTP, the rest root's until a service takes one. `diag`, outside
-  # the `array` group, reads none. `top` is the volume's top level, where
-  # btrbk reaches the subvolumes.
+  # user over SFTP, `taken` ones set by the service that owns them, the rest
+  # root's. `diag`, outside the `array` group, reads none. `top` is the
+  # volume's top level, where btrbk reaches the subvolumes.
   shared = [
     "drive"
     "music"
     "phones"
   ];
+  # Immich (immich.nix).
+  taken = [ "photos" ];
   closed = [
-    "photos"
     "backups"
     "snapshots"
     "top"
@@ -109,7 +110,7 @@ in
     m: "${m} /dev/disk/by-partlabel/${m} ${key} luks,nofail,headless=true\n"
   ) members;
 
-  fileSystems = lib.genAttrs (map mountpoint (shared ++ closed)) (path: {
+  fileSystems = lib.genAttrs (map mountpoint (shared ++ taken ++ closed)) (path: {
     device = "/dev/mapper/array-a";
     fsType = "btrfs";
     options = [
