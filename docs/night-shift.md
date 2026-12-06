@@ -118,11 +118,12 @@ journal has the rest.
 - **Merged:** after you merge a handoff's PR, the next run moves the issue to
   the team's completed state, with a comment naming the PR, and cleans up:
   the agent's worktree, its branch and the branch's section in
-  `.git/config`, every session in that worktree, and the issue's state file,
-  issue text and old results.
-  The worktree goes only if the branch's tip is the head the PR merged, and
-  nothing in it is uncommitted, and no session there is still working.
-  Otherwise all of it stays and the comment says why. Nothing is pushed,
+  `.git/config`, its sessions, and the issue's state file, issue text and old
+  results.
+  The worktree goes only if the branch's tip is the PR's merged head, nothing
+  in it is uncommitted bar the sandbox's empty read-only placeholders, and no
+  session there is working.
+  Otherwise it all stays and the comment says why. Nothing is pushed,
   since you did the merge.
 - **Done or canceled** by your hand, issues are forgotten, along with their
   issue text and old results in `.git/night-shift/`. Their worktrees are left

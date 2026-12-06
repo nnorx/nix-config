@@ -67,6 +67,12 @@ function update(f: string, change: (s: State) => void): void {
   write(f, s);
 }
 
+/** An empty file nobody may write: what Claude's sandbox mounts over a file it protects, left behind. */
+function placeholder(f: string): boolean {
+  const st = lstatSync(f, { throwIfNoEntry: false });
+  return !!st?.isFile() && st.size === 0 && (st.mode & 0o222) === 0;
+}
+
 const secs = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 const clock = () => Math.floor(Date.now() / 1000);
 
@@ -709,11 +715,13 @@ class Run {
         // Untracked files that setup left are not the agent's work. File by
         // file, so one the agent added inside a directory of setup's shows.
         const st = git(s.worktree, "status", "--porcelain", "--untracked-files=all");
-        const dirty = trimEnd(st.stdout + st.stderr).split("\n").filter((x) => x && !(s.setup ?? []).includes(x)).join("\n");
+        const dirty = trimEnd(st.stdout + st.stderr).split("\n")
+          .filter((x) => x && !(s.setup ?? []).includes(x) && !(x.startsWith("?? ") && placeholder(`${s.worktree}/${x.slice(3)}`)))
+          .join("\n");
         if (st.status !== 0 || dirty) {
           keep = `it has changes not committed:\n\`\`\`\n${dirty.split("\n").slice(0, 10).join("\n")}\n\`\`\``;
         } else {
-          // --force for what setup left. Nothing else is uncommitted by now.
+          // --force for what setup and the sandbox left. Nothing else is uncommitted by now.
           const r = git(s.repo, "worktree", "remove", "--force", s.worktree);
           if (r.status !== 0) keep = `git would not remove it: ${(r.stdout + r.stderr).trim()}`;
           else removed.push("its worktree");
