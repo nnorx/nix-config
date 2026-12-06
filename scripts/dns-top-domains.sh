@@ -17,8 +17,11 @@
 #     find the segment, and keeps the segment's name.
 #   - The segments lib/net.nix marks `logQueries = false`, work and
 #     household. Not even a count.
-#   - Reverse lookups and local names, which spell out an address or a
-#     device's hostname. They are counted under a fixed label.
+#   - Reverse lookups, local names and the services' names, which spell out an
+#     address, a device's hostname or the services' domain. They are counted
+#     under a fixed label. The services' domain is learned from any answer at
+#     a fleet host's address in the run, so it takes one such lookup in the
+#     window, as opening a service in a browser makes.
 #
 # What it can still hold is any domain someone in the house looked up, the
 # house's own among them. Read it before pasting it anywhere, and pass
@@ -139,8 +142,21 @@ for host in "${resolvers[@]}"; do
   fetch "$host"
 done |
   awk -F'\t' -v OFS='\t' '
+    function ends(s, t) { return length(s) > length(t) && substr(s, length(s) - length(t) + 1) == t }
+    $1 == "(zone)" { zone[$2]; next }
     { n[$1 FS $2]++; b[$1 FS $2] += $3 }
-    END { for (k in n) print k, n[k], b[k] }
+    # Relabelled once every page has named its zones. A registrable domain
+    # can be the parent of a zone.
+    END {
+      for (k in n) {
+        split(k, f, FS)
+        d = f[2]
+        for (z in zone) if (d == z || ends(d, "." z) || ends(z, "." d)) { d = "(local name)"; break }
+        m[f[1] FS d] += n[k]
+        c[f[1] FS d] += b[k]
+      }
+      for (k in m) print k, m[k], c[k]
+    }
   ' >"$counts"
 
 # Segments in VLAN order, then the resolvers' own lookups and anything from

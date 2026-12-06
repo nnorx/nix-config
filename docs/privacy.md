@@ -135,6 +135,10 @@ Everything else that sees those queries:
   answers `lan`, `local`, `localdomain`, `internal`, `home` and `corp` with
   NXDOMAIN, on core4, lifeline and gate, beside the suffixes it answers by
   default. `scripts/dns-top-domains.jq` counts the same list as local.
+- **So are the house's services' names**, on core4 and lifeline, to every
+  segment, from a static zone under the domain in sops. Like any name, they
+  reach AdGuard's fallback only on a transport error. `dns-top-domains`
+  counts them as local.
 - **So are single-label names, from a copy of the root zone** (RFC 8806, an
   `auth-zone` for `.`). A name under no real TLD is answered from the copy.
   The root servers see a SOA query every half hour and a transfer when the

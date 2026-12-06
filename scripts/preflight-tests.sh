@@ -12,6 +12,9 @@
 #      (scripts/test-cve-scan-report.sh): the report says which whitelist
 #      rules are dead, and a slip there gets a rule removed that still
 #      suppresses something, or keeps one that suppresses nothing.
+#      Then dns-top-domains against a stubbed query log
+#      (tests/dns-top-domains/run.sh), whose output is meant to be
+#      pasted, so what it promises to leave out has to be checked.
 #   2. The night-shift dispatcher, pkgs/night-shift/, type-checked (Node runs
 #      its TypeScript with the types stripped, unchecked), then run against
 #      stubbed Linear, GitHub, ntfy and Claude (tests/night-shift/*.test.ts,
@@ -37,6 +40,9 @@ step "brief rules"
 
 step "cve-scan report rules"
 "$BASH" scripts/test-cve-scan-report.sh
+
+step "dns-top-domains"
+"$BASH" tests/dns-top-domains/run.sh
 
 step "night-shift types"
 tsc -p pkgs/night-shift --typeRoots "$NIGHT_SHIFT_TYPES"

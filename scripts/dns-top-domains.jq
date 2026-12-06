@@ -1,7 +1,8 @@
 # One page of AdGuard Home's query log API (GET /control/querylog) in, one
 # tab-separated row per query out: segment, domain, and 1 if it was blocked.
 # Run by scripts/dns-top-domains.sh on each page as it arrives, so the client
-# address is read here and goes no further.
+# address is read here and goes no further. Each zone the house's services
+# sit under adds a row `(zone)`, zone, 0.
 #
 #   $net      lib/net.nix as JSON
 #   $full     true to keep whole names rather than their registrable domain
@@ -57,9 +58,22 @@ def domain:
     else $l[-2:] | join(".")
     end;
 
+# The house's services sit under a domain the repo never holds, so it is
+# learned: the parent of any name answered with a fleet host's address. The
+# script relabels each name under it, from any page, as a local name.
+def name: .question.name // "" | ascii_downcase | rtrimstr(".");
+
 segments as $segs
-| .data[]
-| (.client // "" | segment_of($segs)) as $seg
-| select($seg.log)
-| [$seg.name, (.question.name // "" | domain), (if (.reason // "") | startswith("Filtered") then 1 else 0 end)]
+| [$net.hosts[] | .ip // empty] as $fleet
+| (
+    [.data[] | select(any(.answer[]?; .type == "A" and (.value | IN($fleet[])))) | name | split(".")[1:] | join(".") | select(. != "")]
+    | unique[]
+    | ["(zone)", ., 0]
+  ),
+  (
+    .data[]
+    | (.client // "" | segment_of($segs)) as $seg
+    | select($seg.log)
+    | [$seg.name, (name | domain), (if (.reason // "") | startswith("Filtered") then 1 else 0 end)]
+  )
 | @tsv

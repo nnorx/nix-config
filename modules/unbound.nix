@@ -52,11 +52,29 @@ let
     exit 0
   '';
 
-  # The exporter runs on the fleet's resolvers alone, not on gate.
-  metrics = lib.elem hostname net.resolvers;
+  # The exporter and the services' names are the fleet's resolvers' alone, not
+  # gate's, which answers gate itself.
+  fleetResolver = lib.elem hostname net.resolvers;
   host = net.hosts.${hostname};
   collector = net.hosts.${net.metricsCollector};
   probeZone = lib.last (lib.splitString "." net.resolverProbe);
+
+  # The house's web services (net.services) at their hosts' addresses, under a
+  # domain kept in sops, so the zone is rendered at activation and never
+  # reaches the store. Static, so every other name under it, public records
+  # and the certificate challenge's included, is answered empty here: a DNS-01
+  # client in the house checks its challenge through public resolvers. Every
+  # segment gets these answers, and the firewall decides who reaches a service.
+  domain = config.sops.placeholder.services-domain;
+  servicesZone = lib.concatLines (
+    [
+      "server:"
+      ''local-zone: "${domain}." static''
+    ]
+    ++ lib.mapAttrsToList (
+      name: s: ''local-data: "${name}.${domain}. A ${net.hosts.${s.host}.ip}"''
+    ) net.services
+  );
 in
 {
   services.unbound = {
@@ -130,7 +148,7 @@ in
         log-local-actions = false;
 
         # For the exporter: counters, with no client and no name in them.
-        extended-statistics = lib.mkIf metrics true;
+        extended-statistics = lib.mkIf fleetResolver true;
 
         # Sized for a Pi 4; gate takes the same values.
         num-threads = 4;
@@ -176,6 +194,8 @@ in
           zonemd-reject-absence = true;
         }
       ];
+
+      include = lib.mkIf fleetResolver config.sops.templates."unbound-services.conf".path;
     };
   };
 
@@ -201,13 +221,26 @@ in
       ExecStop = dumpCache;
       ExecStartPost = loadCache;
     };
+
+    # A domain that is not a plain name, with a trailing newline from a piped
+    # generator say, would fail Unbound on a parse error in the rendered zone.
+    # This names the secret instead.
+    preStart = lib.mkIf fleetResolver (
+      lib.mkAfter ''
+        ${pkgs.gnugrep}/bin/grep -Eqx 'local-zone: "([A-Za-z0-9-]+\.)+" static' \
+          ${config.sops.templates."unbound-services.conf".path} || {
+          echo "services-domain in sops is not a plain domain name; set it again with secret-set" >&2
+          exit 1
+        }
+      ''
+    );
   };
 
   # Totals for core5 to scrape, none naming a client or a domain. The exporter
   # reads the control socket as Unbound's user, as nixpkgs sets it up, and
   # that socket answers every unbound-control command. It asks with
   # stats_noreset, so a scrape never resets the counters.
-  services.prometheus.exporters.unbound = lib.mkIf metrics {
+  services.prometheus.exporters.unbound = lib.mkIf fleetResolver {
     enable = true;
     # The host's address alone, as for node_exporter.
     listenAddress = host.ip;
@@ -222,7 +255,7 @@ in
 
   # core5's probe must be answered from a static local zone, needing neither
   # the WAN nor the root servers (modules/blackbox.nix).
-  assertions = lib.mkIf metrics [
+  assertions = lib.mkIf fleetResolver [
     {
       assertion = lib.elem ''"${probeZone}." static'' config.services.unbound.settings.server.local-zone;
       message = ''
@@ -234,7 +267,16 @@ in
   ];
 
   # From the collector alone, on the LAN interface.
-  networking.firewall.extraCommands = lib.mkIf metrics ''
+  networking.firewall.extraCommands = lib.mkIf fleetResolver ''
     iptables -A nixos-fw -i ${host.iface} -p tcp --dport ${toString net.ports.unboundExporter} -s ${collector.ip} -j nixos-fw-accept
   '';
+}
+# Left out, not just off, elsewhere: a host without sops-nix has no option to set.
+// lib.optionalAttrs fleetResolver {
+  sops.secrets.services-domain = { };
+  sops.templates."unbound-services.conf" = {
+    content = servicesZone;
+    owner = config.services.unbound.user;
+    restartUnits = [ "unbound.service" ];
+  };
 }
