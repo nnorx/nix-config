@@ -67,6 +67,8 @@ in
       };
       # Its tiles come from Immich's servers.
       map.enabled = false;
+      # It asks Immich's servers, and nixpkgs sets the version anyway.
+      newVersionCheck.enabled = false;
     };
   };
 

@@ -86,6 +86,11 @@
     key = json.loads(vault.succeed(f"curl -sf {auth} --json '{{\"name\": \"t\", \"permissions\": [\"all\"]}}' {api}/api-keys"))["secret"]
     vault.succeed(f"immich login {api} {key}")
 
+    with subtest("the declared settings hold: no map, no version check"):
+        config = json.loads(vault.succeed(f"curl -sf {auth} {api}/system-config"))
+        assert not config["map"]["enabled"], config["map"]
+        assert not config["newVersionCheck"]["enabled"], config["newVersionCheck"]
+
     with subtest("a photo: the original by its date on the array, thumbnails on flash"):
         vault.succeed("immich upload /etc/photo.jpg")
         vault.wait_until_succeeds("test -f /srv/photos/library/admin/2024/2024-05-06/photo.jpg", timeout=120)
