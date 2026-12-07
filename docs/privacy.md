@@ -29,6 +29,7 @@ Privacy project.
 | core5 | Home Assistant weather | api.met.no | |
 | core5 | Companion app notifications | Home Assistant's push relay | |
 | vault | Immich's machine-learning models | Hugging Face | Once per model |
+| vault | The services' certificate | Let's Encrypt, Cloudflare (API, resolver), Quad9 | The wildcard alone, a token for one zone |
 | guest segment | All of its DNS | Cloudflare and Quad9 | |
 | forge | Firefox, Brave | Mozilla, Brave | Telemetry and crash reports off by policy |
 | forge | VS Code | Microsoft, the extension marketplace | Telemetry off |
@@ -234,6 +235,12 @@ Assistant's servers, `cloud` and `homeassistant_alerts`
 **Immich's machine learning** (`hosts/vault/immich.nix`) fetches each face
 and search model from Hugging Face when a job first needs it, then keeps it.
 No photo or result leaves.
+
+**The services' certificate** (`modules/proxy.nix`). lego asks Let's Encrypt
+daily whether to renew. A renewal puts a TXT record in public DNS, through
+Cloudflare's API, for the minutes it takes; lego checks it through
+`net.publicResolvers`, in plaintext. Certificate Transparency's logs see
+`*.<domain>` alone.
 
 ## forge
 

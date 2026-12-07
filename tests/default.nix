@@ -32,6 +32,7 @@ pkgs.lib.genAttrs
     "vault-array"
     "vault-offsite"
     "vault-immich"
+    "vault-proxy"
     "alerting"
     "grafana"
     "home-assistant"

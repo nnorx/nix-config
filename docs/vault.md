@@ -189,8 +189,9 @@ restic -r /mnt/<d>/restic --no-lock restore latest --include /run/offsite/source
 
 ## Photos
 
-Immich (immich.nix), on loopback through an SSH tunnel, starts when the array
-mounts and runs only with it. The first account made on its page is the admin.
+Immich (immich.nix), at `https://photos.<domain>` from trusted
+([network.md](network.md#web-services)), starts when the array mounts and runs
+only with it. The first account made on its page is the admin.
 
 | What | Where | Backed up |
 |---|---|---|

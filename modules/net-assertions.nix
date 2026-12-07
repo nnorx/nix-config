@@ -577,7 +577,8 @@ let
           message = ''
             net.services.${name}.backup is ${builtins.toJSON svc.backup}, which must be the
             name of the offboxPush entry that copies the service's state off its
-            host, or null for a service with none.
+            host, "array" for state on vault's array, or null for a service with
+            none.
           '';
         }
         {

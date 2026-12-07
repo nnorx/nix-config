@@ -472,5 +472,13 @@
       # The offboxPush entry backing up its state; null, as it is provisioned.
       backup = null;
     };
+    photos = {
+      host = "vault";
+      port = "immich";
+      segments = [ "trusted" ];
+      probe = "/api/server/ping";
+      # On the array, which btrbk snapshots and the offsite drives copy.
+      backup = "array";
+    };
   };
 }

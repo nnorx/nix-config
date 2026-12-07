@@ -167,6 +167,20 @@ check.
 **DoH is set by browser policy**, not the firewall: it rides 443, and endpoint
 lists change ([privacy.md](privacy.md#forge)).
 
+## Web services
+
+Each `services` entry (`lib/net.nix`) is `https://<name>.<domain>`, the domain
+being `services-domain` in sops. `modules/proxy.nix` serves them:
+
+- **Caddy** on the host's LAN address and 443, passing a site's `segments`,
+  and the collector's GET of its `probe`, to the service; else 403. No access
+  log; errors omit the request.
+- **One certificate**, `*.<domain>`, from Let's Encrypt over DNS-01, renewed
+  by `services-certificate` (lego), checked through `net.publicResolvers`,
+  since the house's resolvers answer it empty.
+- **A failed renewal or reload** pushes; the certificate serves until it
+  expires. Without one, Caddy does not start; an SSH tunnel still works.
+
 ## What stays out of this repo
 
 This repo is public. Three kinds of thing do not belong in it.

@@ -80,6 +80,7 @@ What the backups carry, the Wi-Fi PSKs first, changes at its source.
 | `healthchecks-ping-key` (core4, lifeline, core5) | Pinging checks in the project | The project's settings | Those three files | README, "Alerts", second half | Mint another | Rotate |
 | `cloudflare-api-token` (gate) | DNS edit on the one zone, for DDNS | Cloudflare's dashboard | `secrets/gate.yaml` | New token, `sops set`, deploy gate | The record stops following the WAN address | Revoke it, check the zone's records |
 | `services-domain` (core4, lifeline, core5, vault) | Not a credential: the domain the house's web services sit under, kept out of the repo | Bought, its DNS in an account of its own at the DNS provider | Those four files | A new domain, `secret-set` on each host, deploy them | Nothing lost | Nothing to undo |
+| `services-dns-token` (vault) | Edits the services' DNS zone for certificate challenges | The services' DNS account: DNS edit and zone read, that zone alone | `secrets/vault.yaml` | `secret-set`, deploy vault, revoke the old | Renewals fail; the certificate serves until expiry | Revoke it, check the zone's records |
 | Claude Code's login, `~/.claude/.credentials.json` | Claude sessions and the night shift | `claude`'s login | Each dev machine, hidden from commands on Linux | Sign in again, end the old session | Sign in again | End the session in the account |
 
 Every other workflow job holds only its run's `GITHUB_TOKEN`, scoped by its
