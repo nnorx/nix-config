@@ -1258,6 +1258,26 @@ let
         (expect "850h" "BackupStale" "reminders" [ noneRecent ])
       ];
     }
+    # ImmichDumpStale: dumps at 0, 24 and 48 hours, then none. Two days past
+    # the last at 96 hours.
+    {
+      interval = "1h";
+      input_series = [
+        (series "fleet_immich_dump_last_timestamp_seconds" (node "vault")
+          "${at 0}x23 ${at 24}x23 ${at 48}x100"
+        )
+      ];
+      alert_rule_test = [
+        (expect "90h" "ImmichDumpStale" "reminders" [ ])
+        (expect "100h" "ImmichDumpStale" "reminders" [
+          {
+            instance = "vault";
+            severity = "warning";
+            summary = "Immich on vault has dumped no database in 2 days.";
+          }
+        ])
+      ];
+    }
 
     # 100 days of gate's view of three peers. phone connected in the first
     # hour and never again, and has read 0 since gate rebooted on day 50. forge connected every hour until gate rebooted 6

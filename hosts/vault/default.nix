@@ -14,6 +14,7 @@
     ./unlock.nix
     ./array.nix
     (import ./offsite.nix { })
+    ./immich.nix
     ../../modules/deploy-guard.nix
     # The system SSD and the data drives, by kernel names, which can swap
     # between boots: the Drive rules read every drive a host has. A new drive
