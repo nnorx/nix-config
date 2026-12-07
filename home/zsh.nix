@@ -3,10 +3,19 @@
 # The login shell everywhere, not just on macOS: hosts/common sets it for every
 # host user in the fleet.
 
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 {
   programs.zsh = {
     enable = true;
+
+    profileExtra = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin ''
+      eval "$(/opt/homebrew/bin/brew shellenv)"
+    '';
 
     # Pasted runbook lines carry inline comments; read them as bash does.
     setOptions = [ "INTERACTIVE_COMMENTS" ];
