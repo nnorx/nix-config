@@ -442,7 +442,6 @@ Run `direnv allow` once in a fresh clone.
 | `nsres <ID> "<answer>"` | Resume a night-shift agent that stopped, with your answer (Mac) |
 | `cld-safe` | Claude Code in the night shift's sandbox, for an interactive session on the Mac |
 | `claude --bg -w <name> "<task>"` | Start a background agent in its own worktree. `claude agents` lists them (Enter opens one, ← goes back), `claude attach <name>` opens one from the shell, `claude rm <id>` removes one once its PR has merged |
-| `agents-status [--offline]` | Each agent branch's handoff, PR and checks, conflicts with main and with each other, and what to merge next |
 | `fleet-status [host...]` | Every fleet host's running revision against main, root device, last upgrade and failed units (Linux dev hosts) |
 | `vulnix-scan` / `vulnix-scan-system` | CVE scan the HM closure or the running system |
 | `nix run .#cve-scan` | CVE scan every host and home config at a commit, with nothing built, and list dead whitelist rules |
