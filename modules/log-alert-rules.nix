@@ -61,17 +61,6 @@ in
           annotations.summary = "sudo refused a password on {{ $labels.instance }}.";
         }
         {
-          # Not "Restore Ban", which fail2ban logs for each ban still running
-          # when it starts.
-          alert = "Fail2banBan";
-          expr = ''
-            _time:15m _SYSTEMD_UNIT:=fail2ban.service "] Ban " -"Restore Ban"
-            ${byHost "bans"}
-          '';
-          labels.severity = "warning";
-          annotations.summary = "fail2ban banned an address on {{ $labels.instance }}.";
-        }
-        {
           # From an admin machine. The window is an hour, and
           # modules/alerting.nix batches these into one push an hour at most.
           alert = "HostUserLogin";

@@ -200,7 +200,6 @@ revision, root device, last upgrade and failed units.
 | `NavidromeBackupStale` | Navidrome has made no backup in 2 days | warning | `sudo journalctl --namespace=library -u navidrome` on vault, and `/srv/music/.navidrome` |
 | `SnapshotStale` | A subvolume has no snapshot from the last 2 days | warning | `journalctl -u btrbk` on vault, and `ls /srv/snapshots` |
 | `SudoFailed` | sudo refused a password in 15 minutes | critical | Its `sudo` lines, as in Logs |
-| `Fail2banBan` | fail2ban banned an address in 15 minutes | warning | Its `fail2ban` lines |
 | `HostUserLogin` | An SSH login as the host's user from an admin machine in the hour | info | Its `sshd-session` lines |
 | `HostUserLoginUnknownSource` | The same from elsewhere, in 15 minutes | critical | The address, in its `sshd-session` lines. From gate, an admin machine off its reservation. Otherwise revoke its key in `lib/ssh-keys.nix` |
 | `JournalSilent` | A host that sent lines in the day sent none for 30 minutes | warning | Its `systemd-journal-upload`, or core5's `victorialogs` when all are silent |
