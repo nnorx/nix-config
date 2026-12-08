@@ -1258,6 +1258,30 @@ let
         (expect "850h" "BackupStale" "reminders" [ noneRecent ])
       ];
     }
+    # OffsiteDriveFilling: offsite-a's run at 10 hours reads 79% used, its
+    # next at 20 hours 81%. offsite-b, at half, stays quiet.
+    {
+      interval = "1h";
+      input_series =
+        let
+          room = drive: used: size: [
+            (series "fleet_offsite_used_bytes" (node "vault" // { inherit drive; }) used)
+            (series "fleet_offsite_size_bytes" (node "vault" // { inherit drive; }) size)
+          ];
+        in
+        room "offsite-a" "_x10 790x10 810x10" "_x10 1000x20" ++ room "offsite-b" "500x30" "1000x30";
+      alert_rule_test = [
+        (expect "15h" "OffsiteDriveFilling" "reminders" [ ])
+        (expect "25h" "OffsiteDriveFilling" "reminders" [
+          {
+            instance = "vault";
+            drive = "offsite-a";
+            severity = "warning";
+            summary = "Offsite drive offsite-a for vault is 81% full.";
+          }
+        ])
+      ];
+    }
     # ImmichDumpStale: dumps at 0, 24 and 48 hours, then none. Two days past
     # the last at 96 hours.
     {

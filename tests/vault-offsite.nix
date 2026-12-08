@@ -77,9 +77,18 @@ in
             "cryptsetup close offsite-a",
         )
 
-    with subtest("plugged in: backed up, locked again, recorded"):
+    with subtest("plugged in: backed up, locked again, recorded with its room"):
+        # offsite-b's success time from before the room was recorded.
+        vault.succeed("echo 946684800 > /var/lib/offsite-drives/offsite-b")
         plug(True)
-        vault.succeed("grep -q 'fleet_offsite_last_success_timestamp_seconds{drive=\"offsite-a\"}' /run/fleet-metrics/offsite.prom")
+        prom = vault.succeed("cat /run/fleet-metrics/offsite.prom")
+        values = dict(line.rsplit(" ", 1) for line in prom.splitlines() if not line.startswith("#"))
+        for name in ("last_success_timestamp_seconds", "used_bytes", "size_bytes"):
+            assert f'fleet_offsite_{name}{{drive="offsite-a"}}' in values, prom
+        used = int(values['fleet_offsite_used_bytes{drive="offsite-a"}'])
+        assert 0 < used <= int(values['fleet_offsite_size_bytes{drive="offsite-a"}']), prom
+        assert values['fleet_offsite_last_success_timestamp_seconds{drive="offsite-b"}'] == "946684800", prom
+        assert 'fleet_offsite_used_bytes{drive="offsite-b"}' not in values, prom
 
     with subtest("the passphrase alone opens it, and the snapshot holds every subvolume"):
         vault.succeed(
