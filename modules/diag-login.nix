@@ -37,8 +37,9 @@ let
   # and its admin APIs take a key besides (modules/metrics.nix). The log
   # store's own port is refused likewise, so diag queries it through the
   # vmauth at victoriaLogsQuery, which passes reads alone (modules/logs.nix).
-  # Immich and its machine learning, on vault, are refused as well: the photo
-  # library is its own users' to read, through its own logins. The rest run
+  # Immich, its machine learning and Navidrome, on vault, are refused as well:
+  # the photo and music libraries are their own users' to read, through their
+  # own logins. The rest run
   # on core5 alone (modules/alerting.nix, modules/blackbox.nix,
   # modules/metrics.nix, modules/logs.nix); the ports are refused on every
   # host so that the rule is one rule everywhere.
@@ -51,6 +52,7 @@ let
     net.ports.victoriaLogs
     net.ports.immich
     net.ports.immichMachineLearning
+    net.ports.navidrome
   ];
 
   # The chain diag's traffic jumps to, in each firewall's form. Traffic on a

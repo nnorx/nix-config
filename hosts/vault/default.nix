@@ -15,6 +15,7 @@
     ./array.nix
     (import ./offsite.nix { })
     ./immich.nix
+    ./navidrome.nix
     ../../modules/proxy.nix
     ../../modules/deploy-guard.nix
     # The system SSD and the data drives, by kernel names, which can swap

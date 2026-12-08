@@ -46,6 +46,7 @@
     "vault/immich-server.service": 3.3,
     "vault/immich-machine-learning.service": 3.2,
     "vault/postgresql.service": 1.3,
+    "vault/navidrome.service": 2.1,
     "vault/caddy.service": 1.5
   }
 }

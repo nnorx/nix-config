@@ -202,3 +202,24 @@ only with it. The first account made on its page is the admin.
 **Restoring**: `/srv/photos` back from a drive with Immich stopped, then in
 Immich, Administration, Maintenance, "Restore database backup" (on a new
 install, "Restore from backup"), then Job Queues, "Generate Thumbnails".
+
+## Music
+
+Navidrome (navidrome.nix), at `https://music.<domain>` from trusted, speaks
+the Subsonic API to phone clients, which stream and keep offline copies. It
+starts when the array mounts and runs only with it, reading `/srv/music`
+read-only through the `array` group. The first account made on its page is
+the admin. Nothing leaves vault on its account.
+
+| What | Where | Backed up |
+|---|---|---|
+| Music | `/srv/music`, written over SFTP | Yes |
+| Database | `/var/lib/navidrome` on the SSD | As backups, nightly at 02:00, 14 kept, in `/srv/music/.navidrome` |
+| Password key | `/var/lib/navidrome/password-key.env`, made at first start | No |
+
+**Restoring**: `/srv/music` back from a drive, then, with Navidrome stopped,
+`navidrome-cli backup restore -b <navidrome_backup_*.db>` (on a new SSD,
+after one start, which makes the database it replaces). The key encrypts the
+logins' passwords in the database: one restored without it refuses every
+login until each is set again with `navidrome-cli user edit -u <user>
+--set-password`.

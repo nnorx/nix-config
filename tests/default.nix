@@ -33,6 +33,7 @@ pkgs.lib.genAttrs
     "vault-array"
     "vault-offsite"
     "vault-immich"
+    "vault-navidrome"
     "vault-proxy"
     "alerting"
     "grafana"
