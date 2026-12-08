@@ -47,10 +47,12 @@ in
       { lib, ... }:
       {
         imports = [ (topology.onSegment reserved.segment null) ];
+        # NixOS's own script, plus the address.
         systemd.services."${reserved.segment}-netdev".script = lib.mkForce ''
+          ip link show dev ${reserved.segment} >/dev/null 2>&1 && ip link delete dev ${reserved.segment}
           ip link add link trunk name ${reserved.segment} address ${topology.testMac.${deviceName}} \
             type vlan id ${toString seg.${reserved.segment}.id}
-          ip link set dev ${reserved.segment} up
+          ip link set dev ${reserved.segment} up || true
         '';
       };
 
