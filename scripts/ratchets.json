@@ -1,7 +1,7 @@
 {
   "prose": 32088,
   "comments": {
-    "nix": 24.3,
+    "nix": 24.2,
     "sh": 18.4
   },
   "shell": {
@@ -39,6 +39,7 @@
     "core5/vmauth-logs.service": 1.0,
     "core5/vmauth-logs-query.service": 0.9,
     "core5/prometheus-smartctl-exporter.service": 2.1,
+    "core5/caddy.service": 1.5,
     "vault/sshd.service": 9.4,
     "vault/prometheus-node-exporter.service": 3.1,
     "vault/prometheus-smartctl-exporter.service": 2.1,

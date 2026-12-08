@@ -29,7 +29,7 @@ Privacy project.
 | core5 | Home Assistant weather | api.met.no | |
 | core5 | Companion app notifications | Home Assistant's push relay | |
 | vault | Immich's machine-learning models | Hugging Face | Once per model |
-| vault | The services' certificate | Let's Encrypt, Cloudflare (API, resolver), Quad9 | The wildcard alone, a token for one zone |
+| vault, core5 | The services' certificate | Let's Encrypt, Cloudflare (API, resolver), Quad9 | The wildcard alone, a token for one zone |
 | guest segment | All of its DNS | Cloudflare and Quad9 | |
 | forge | Firefox, Brave | Mozilla, Brave | Telemetry and crash reports off by policy |
 | forge | VS Code | Microsoft, the extension marketplace | Telemetry off |

@@ -13,7 +13,7 @@ which depends on nothing here.
 |---|---|---|---|
 | VictoriaMetrics, the store | core5 loopback | `victoriaMetricsStore` | `modules/metrics.nix` |
 | vmauth, metric reads alone | core5 loopback | `victoriaMetrics` | `modules/metrics.nix` |
-| Grafana | core5's address | `grafana` | `modules/metrics.nix`, `modules/dashboards.nix` |
+| Grafana | core5 loopback | `grafana` | `modules/metrics.nix`, `modules/dashboards.nix`, `modules/proxy.nix` |
 | vmalert | core5 loopback | `vmalert` | `modules/alerting.nix` |
 | vmalert-logs | core5 loopback | `vmalertLogs` | `modules/alerting.nix` |
 | Alertmanager | core5 loopback | `alertmanager` | `modules/alerting.nix` |
@@ -88,7 +88,7 @@ alert still shows as firing there: silences are Alertmanager's.
 
 ## Access
 
-- **Grafana**, at core5's address on `ports.grafana`, from trusted and servers.
+- **Grafana**, at `https://grafana.<domain>`, from trusted.
 - **vmui**, for ad hoc queries: `ssh -L <port>:127.0.0.1:<port> core5` with
   `ports.victoriaMetrics`, then `http://localhost:<port>/vmui`.
 - **The `diag` login** queries each store through its vmauth alone

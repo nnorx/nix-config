@@ -17,6 +17,7 @@
     ../../modules/metrics.nix
     ../../modules/logs.nix
     ../../modules/tang.nix
+    ../../modules/proxy.nix
     # The root's NVMe drive, by its namespace, which needs no reboot to read
     # (modules/smartctl.nix). There is one NVMe drive, so the name is stable.
     (import ../../modules/smartctl.nix { devices = [ "/dev/nvme0n1" ]; })

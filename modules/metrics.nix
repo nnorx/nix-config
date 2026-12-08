@@ -20,7 +20,6 @@
   ...
 }:
 let
-  host = net.hosts.${hostname};
   hardening = import ../lib/hardening.nix;
   # The store itself, which Grafana, vmalert (./alerting.nix) and its own
   # scrape use, and vmauth in front of it at the port queries have always
@@ -247,7 +246,8 @@ in
     declarativePlugins = [ unstable.grafanaPlugins.prometheus ];
     settings = {
       server = {
-        http_addr = host.ip;
+        # Reached through ./proxy.nix alone.
+        http_addr = "127.0.0.1";
         http_port = net.ports.grafana;
       };
 
@@ -391,9 +391,4 @@ in
       fi
     '';
   };
-
-  # Grafana is the one listener on core5's address; VictoriaMetrics and vmauth
-  # are on loopback. The LAN interface only, as for Home Assistant: servers reaches it
-  # directly, trusted through gate, and no other segment at all.
-  networking.firewall.interfaces.${host.iface}.allowedTCPPorts = [ net.ports.grafana ];
 }
