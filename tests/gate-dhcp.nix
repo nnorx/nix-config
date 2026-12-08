@@ -41,15 +41,18 @@ in
       };
     };
 
-    # The device, with its test MAC set by udev as the VLAN appears, before
-    # dhcpcd asks.
-    device = {
-      imports = [ (topology.onSegment reserved.segment null) ];
-      systemd.network.links."10-${reserved.segment}" = {
-        matchConfig.OriginalName = reserved.segment;
-        linkConfig.MACAddress = topology.testMac.${deviceName};
+    # The device. Its VLAN is created with its test MAC, so dhcpcd, whenever it
+    # asks, asks with that MAC.
+    device =
+      { lib, ... }:
+      {
+        imports = [ (topology.onSegment reserved.segment null) ];
+        systemd.services."${reserved.segment}-netdev".script = lib.mkForce ''
+          ip link add link trunk name ${reserved.segment} address ${topology.testMac.${deviceName}} \
+            type vlan id ${toString seg.${reserved.segment}.id}
+          ip link set dev ${reserved.segment} up
+        '';
       };
-    };
 
     stranger = topology.onSegment reserved.segment null;
   };
