@@ -162,10 +162,11 @@ needed only with more than one. Each of `labels`, comma-separated, must match
 exactly one label the team can use outside the `repo` group. The front
 matter takes those keys only, and no comments.
 
-`night-shift file` collects the drafts from every repository in `~/projects`
-and checks them all first, so one mistake files none. Control or invisible
-characters are refused, with their line: what you read must be what is filed.
-It shows each in full, with where it lands, and asks; a skipped draft stays.
+`night-shift file` collects the drafts and comments from every repository in
+`~/projects` and checks them all first, so one mistake sends none. Control or
+invisible characters are refused, with their line: what you read must be what
+is filed. It shows each in full, with where it lands, and asks; a skipped
+draft stays.
 An issue is created by you, in the backlog, never in `Queued`. Read each
 before you answer: what you file, the night shift can take.
 
@@ -185,9 +186,14 @@ change as a diff and replaces the doc's text. A doc changed in Linear since
 `updated` is refused, so no edit overwrites a newer one. Leave out `updated`
 to create a doc.
 
-If Linear does not answer, a draft may have been filed anyway, so it is left
-as `<name>.filing` rather than offered again; check Linear, then delete it or
-rename it back.
+A comment for an issue goes in `.git/linear-comments/comment-<ID>.md`, the
+whole file its text. `file` shows each after the drafts, with the issue's
+title and state, and posts it as your own: on an issue in `Needs you`, it
+answers the agent.
+
+If Linear does not answer, a draft or comment may have gone in anyway, so it
+is left as `.filing` or `.posting` rather than offered again; check Linear,
+then delete it or rename it back.
 
 ## Limits
 

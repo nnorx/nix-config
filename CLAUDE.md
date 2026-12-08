@@ -72,7 +72,7 @@ runbooks: read the one for a host before changing it.
   permission settings, what a token, session or file could be used for today,
   which way in is easiest, and "today X is not protected" phrasing. A gap found
   while working goes in `.git/linear-comments/comment-<id>.md`, which is never
-  published, for Nick to paste into Linear. `pr-handoff` pushes every commit
+  published, for `night-shift file` to post. `pr-handoff` pushes every commit
   on a branch, not only the squash, so wording that reached a commit means
   rewriting the branch before it is published.
 - Agents can write anything in a checkout and its `.git`, refs included. A
