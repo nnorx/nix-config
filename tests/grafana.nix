@@ -127,11 +127,12 @@ in
       import re
       import shlex
 
-      grafana = "http://admin:${password}@${host.ip}:${toString net.ports.grafana}"
+      # On loopback, behind modules/proxy.nix, which tests/vault-proxy.nix checks.
+      grafana = "http://admin:${password}@127.0.0.1:${toString net.ports.grafana}"
 
       start_all()
       ${collector}.wait_for_unit("victoriametrics.service")
-      ${collector}.wait_for_open_port(${toString net.ports.grafana}, "${host.ip}")
+      ${collector}.wait_for_open_port(${toString net.ports.grafana}, "127.0.0.1")
       # The store's own port, which Grafana and vmalert use, and vmauth's in
       # front of it, which queries from a login use.
       store = "http://127.0.0.1:${toString net.ports.victoriaMetricsStore}"
@@ -160,6 +161,9 @@ in
           out = ${collector}.succeed(f"curl -sf {grafana}/api/search")
           for uid in uids:
               assert f'"uid":"{uid}"' in out, f"{uid} not provisioned: {out}"
+
+      with subtest("Grafana listens on loopback alone"):
+          ${collector}.fail("curl -s --max-time 5 http://${host.ip}:${toString net.ports.grafana}/api/health")
 
       with subtest("the datasource answers its health check"):
           out = ${collector}.succeed(f"curl -s {grafana}/api/datasources/uid/victoriametrics/health")
