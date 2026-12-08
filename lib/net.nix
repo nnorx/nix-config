@@ -9,7 +9,8 @@
   # client on one laptop routes a wide slice of 10/8 into its tunnel.
   # `subnet` is explicit because Kea and nftables want CIDR.
   segments = {
-    # Laptops and phones. Full access.
+    # Laptops and phones. Full access, but for SSH and `adminPorts` on
+    # servers, which are the admin machines' alone.
     trusted = {
       id = 10;
       subnet = "192.168.10.0/24";
@@ -250,7 +251,20 @@
   # Devices a rule names, by role. Each one's MAC is `mac-<name>` in
   # secrets/gate.yaml, and its address sits below the pool, so Kea leases it
   # to nothing else. A role name says what a rule needs: no model, no room.
+  #
+  # `admin` marks a machine with a key in lib/ssh-keys.nix: on trusted, only
+  # these reach SSH and `adminPorts` on servers.
   devices = {
+    forge = {
+      segment = "trusted";
+      ip = "192.168.10.10";
+      admin = true;
+    };
+    wsl = {
+      segment = "trusted";
+      ip = "192.168.10.11";
+      admin = true;
+    };
     govee-1 = {
       segment = "iot";
       ip = "192.168.30.21";
@@ -271,6 +285,15 @@
     "govee-1"
     "govee-2"
     "govee-3"
+  ];
+
+  # The UIs that administer something, as names in `ports`, which from trusted
+  # only the admin `devices` reach on servers, as with SSH. The rest of trusted
+  # keeps everything else there, Home Assistant and DNS among it.
+  adminPorts = [
+    "unifiUi"
+    "adguardWeb"
+    "grafana"
   ];
 
   # The tunnel MTU, on gate and every peer. Over a mobile hotspot,

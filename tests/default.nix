@@ -19,6 +19,7 @@ pkgs.lib.genAttrs
     "gate-iot-egress"
     "gate-govee"
     "gate-servers-egress"
+    "gate-trusted-admin"
     "gate-tunnel"
     "gate-exit"
     "deploy-agent"

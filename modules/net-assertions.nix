@@ -289,6 +289,37 @@ let
     '';
   }) net.goveeLights;
 
+  # The admin machines are those with a key, and gate admits them from trusted
+  # by address, so a key without a device there would hold SSH to the servers
+  # from nowhere at home.
+  admins = builtins.attrNames (lib.filterAttrs (_: d: d.admin or false) devices);
+  keyHolders = builtins.attrNames (import ../lib/ssh-keys.nix);
+  adminChecks = [
+    {
+      assertion = admins == keyHolders;
+      message = ''
+        net.devices marks ${toString admins} as admin, but lib/ssh-keys.nix holds
+        keys for ${toString keyHolders}. The admin machines are the key
+        holders, and gate reaches SSH and the admin UIs on servers from
+        trusted only for those marked.
+      '';
+    }
+  ]
+  ++ map (name: {
+    assertion = devices.${name}.segment == "trusted";
+    message = ''
+      net.devices.${name} is marked admin but is on ${devices.${name}.segment}.
+      gate admits admin machines from trusted alone.
+    '';
+  }) admins
+  ++ map (port: {
+    assertion = net.ports ? ${port};
+    message = ''
+      net.adminPorts names "${port}", which is not in net.ports, so gate
+      cannot render a rule for it.
+    '';
+  }) net.adminPorts;
+
   # core5 builds its scrape targets from these addresses, and each target opens
   # its exporter's port to the collector's address alone, so a name without one
   # fails as a bare "attribute 'ip' missing" trace that names neither this list
@@ -616,6 +647,7 @@ in
     ++ grantChecks
     ++ deviceChecks
     ++ goveeChecks
+    ++ adminChecks
     ++ metricsChecks
     ++ rootZoneChecks
     ++ exitChecks
