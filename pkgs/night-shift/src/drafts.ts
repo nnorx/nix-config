@@ -28,6 +28,10 @@ import { askTty, commonDir, die, git, run, say, warn } from "./util.ts";
 // Filed as Nick, an issue passes the dispatcher's "created by you" check, so
 // each draft is shown and confirmed on its own. An issue lands in the
 // backlog, never in Queued: starting an agent stays his move.
+//
+// Comments: <repo>/.git/linear-comments/comment-<ID>.md, the whole file the
+// text. Posted as Nick's own, they read as his answer to an agent waiting on
+// that issue, so each is confirmed the same way.
 
 const ISSUE_KEYS = ["title", "repo", "priority", "project", "team", "labels"];
 const DOC_KEYS = ["project", "doc", "updated"];
@@ -45,21 +49,29 @@ export interface Draft {
   body: string;
 }
 
-/** The draft, or why it cannot be filed. */
-export function parseDraft(raw: Buffer): Draft | string {
+/** The bytes as text, or why what Nick reads of them could differ from them. */
+function decode(raw: Buffer): { text: string } | { why: string } {
   let text: string;
   try {
     // ignoreBOM keeps a byte order mark in the text, for HIDDEN to refuse.
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
   } catch {
-    return "not valid UTF-8";
+    return { why: "not valid UTF-8" };
   }
   const hidden = HIDDEN.exec(text);
   if (hidden) {
     const code = hidden[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
     const line = text.slice(0, hidden.index).split("\n").length;
-    return `contains control or invisible characters (U+${code} on line ${line})`;
+    return { why: `contains control or invisible characters (U+${code} on line ${line})` };
   }
+  return { text };
+}
+
+/** The draft, or why it cannot be filed. */
+export function parseDraft(raw: Buffer): Draft | string {
+  const decoded = decode(raw);
+  if ("why" in decoded) return decoded.why;
+  const { text } = decoded;
   const lines = text.split("\n");
   if (text.endsWith("\n")) lines.pop();
   const close = lines.indexOf("---", 1);
@@ -240,9 +252,13 @@ interface Found {
   repo: string;
 }
 
-/** Every draft in every repository under projects, each repository once. */
-function findDrafts(env: Env): Found[] {
-  const found: Found[] = [];
+/**
+ * Every draft and comment file in every repository under projects, each
+ * repository once. A comment file of any name is collected, so a misnamed
+ * one is refused rather than passed over.
+ */
+function findFiles(env: Env): { drafts: Found[]; comments: Found[] } {
+  const found = { drafts: [] as Found[], comments: [] as Found[] };
   const seen = new Set<string>();
   let entries: string[] = [];
   try {
@@ -250,6 +266,16 @@ function findDrafts(env: Env): Found[] {
   } catch {
     // No projects directory: no drafts.
   }
+  const collect = (dir: string, repo: string, aside: string, done: string, keep: (f: string) => boolean, into: Found[]) => {
+    const st = lstatSync(dir, { throwIfNoEntry: false });
+    if (!st) return;
+    if (!st.isDirectory()) die(`${dir} is not a plain directory`);
+    const files = readdirSync(dir).filter((f) => !f.startsWith(".")).sort();
+    for (const f of files.filter((f) => f.endsWith(aside))) {
+      warn(`${dir}/${f} was being ${done} when a run was cut off; check Linear, then delete it or rename it back to .md`);
+    }
+    for (const f of files.filter((f) => !f.endsWith(aside) && keep(f))) into.push({ path: `${dir}/${f}`, repo });
+  };
   for (const name of entries) {
     const d = `${env.projects}/${name}`;
     if (name.startsWith(".") || !statSync(d, { throwIfNoEntry: false })?.isDirectory()) continue;
@@ -258,17 +284,9 @@ function findDrafts(env: Env): Found[] {
     // A worktree checked out under projects shares its repository's drafts.
     if (!common || seen.has(common)) continue;
     seen.add(common);
-    const dir = `${common}/linear-handoff`;
-    const st = lstatSync(dir, { throwIfNoEntry: false });
-    if (!st) continue;
-    if (!st.isDirectory()) die(`${dir} is not a plain directory`);
-    const files = readdirSync(dir).filter((f) => !f.startsWith(".")).sort();
-    for (const f of files.filter((f) => f.endsWith(".filing"))) {
-      warn(`${dir}/${f} was being filed when a run was cut off; check Linear, then delete it or rename it back to .md`);
-    }
-    for (const f of files.filter((f) => f.endsWith(".md"))) {
-      found.push({ path: `${dir}/${f}`, repo: basename(dirname(common)) });
-    }
+    const repo = basename(dirname(common));
+    collect(`${common}/linear-handoff`, repo, ".filing", "filed", (f) => f.endsWith(".md"), found.drafts);
+    collect(`${common}/linear-comments`, repo, ".posting", "posted", () => true, found.comments);
   }
   return found;
 }
@@ -279,78 +297,157 @@ function written(path: string): string {
   return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}`;
 }
 
-/** Files each draft Nick confirms; returns the docs filed, as Linear answered. */
+const COMMENT_NAME = /^comment-([A-Z][A-Z0-9]*)-([1-9][0-9]*)\.md$/;
+
+interface Comment {
+  ident: string;
+  team: string;
+  number: number;
+  text: string;
+}
+
+/** The comment a file holds, or why it cannot be posted. */
+function readComment(path: string): Comment | string {
+  const m = COMMENT_NAME.exec(basename(path));
+  if (!m) return "a comment file is named comment-<TEAM>-<number>.md";
+  if (!lstatSync(path).isFile()) return "not a regular file";
+  const decoded = decode(readFileSync(path));
+  if ("why" in decoded) return decoded.why;
+  if (!decoded.text.trim()) return "empty";
+  return { ident: `${m[1]}-${m[2]}`, team: m[1]!, number: Number(m[2]), text: decoded.text };
+}
+
+interface Target {
+  id: string;
+  identifier: string;
+  title: string;
+  url: string;
+  state: { name: string; type: string };
+}
+
+const TARGETS = `query($f: IssueFilter!) { issues(first: 250, filter: $f, includeArchived: true) {
+    nodes { id identifier title url state { name type } } } }`;
+
+/** Text from Linear, made as safe to show as a file's: anything HIDDEN shown as `?`. */
+const shown = (s: string) => s.replace(new RegExp(HIDDEN, "gu"), "?");
+
+/** Whether Nick answers y; otherwise the file is kept. */
+function confirmed(question: string): boolean {
+  if (/^[yY]$/.test(askTty(bold(question)))) return true;
+  say(yellow("– kept"));
+  return false;
+}
+
+/**
+ * send's answer, with path moved aside to <name><aside> while it runs: if
+ * Linear takes it but the answer is lost, a rerun must not send it again.
+ * Gone once sent; back as it was if Linear refused it.
+ */
+async function once<T>(path: string, aside: string, done: string, what: string, send: () => Promise<T>): Promise<T | undefined> {
+  const moved = path.replace(/\.md$/, aside);
+  renameSync(path, moved);
+  try {
+    const data = await send();
+    rmSync(moved);
+    return data;
+  } catch (e) {
+    if (!(e instanceof LinearError)) throw e;
+    warn(e.message);
+    if (e.kind === "offline") {
+      warn(`no answer from Linear, so it may be ${done}; check, then delete ${moved} or rename it back to .md`);
+    } else {
+      renameSync(moved, path);
+      warn(`Linear refused it; the ${what} is kept`);
+    }
+    return undefined;
+  }
+}
+
+function header(label: string, f: Found): void {
+  say();
+  say(rule(`${label} · ${f.repo}`));
+  say(`   ${dim(`${f.path} · written ${written(f.path)}`)}`);
+}
+
+/** Files each draft and posts each comment Nick confirms; returns the docs filed, as Linear answered. */
 export async function fileDrafts(env: Env, linear: Linear): Promise<Doc[]> {
-  const found = findDrafts(env);
-  if (found.length === 0) {
-    say(`no drafts in ${env.projects}/*/.git/linear-handoff/`);
+  const found = findFiles(env);
+  if (found.drafts.length + found.comments.length === 0) {
+    say(`no drafts in ${env.projects}/*/.git/linear-handoff/ and no comments in */.git/linear-comments/`);
     return [];
   }
-  const drafts = found.map((f) => {
+  const drafts = found.drafts.map((f) => {
     const st = lstatSync(f.path);
     return st.isFile() ? parseDraft(readFileSync(f.path)) : "not a regular file";
   });
+  const comments = found.comments.map((f) => readComment(f.path));
   const ws = await linear.gql<Omit<Workspace, "labels">>(WORKSPACE);
   const needLabels = drafts.some((d) => typeof d !== "string" && d.fields.has("labels"));
   const { labels } = needLabels ? await linear.gql<Pick<Workspace, "labels">>(LABELS) : { labels: { nodes: [] } };
   const needDocs = drafts.some((d) => typeof d !== "string" && d.keys.includes("doc"));
   const projects = needDocs ? await all<{ id: string; name: string }>(linear, PROJECTS, "projects") : [];
   const docs = needDocs ? await all<Doc>(linear, DOCS, "documents") : [];
+  const named = comments.filter((c): c is Comment => typeof c !== "string");
+  const filter = { or: named.map((c) => ({ team: { key: { eq: c.team } }, number: { eq: c.number } })) };
+  const targets = named.length ? (await linear.gql<{ issues: { nodes: Target[] } }>(TARGETS, { f: filter })).issues.nodes : [];
 
-  // Every draft is checked before any is offered, so a mistake files nothing.
+  // Everything is checked before anything is offered, so a mistake files nothing.
   const filings = drafts.map((d, n) => {
     if (typeof d === "string") return d;
-    return d.keys.includes("doc") ? docFiling(d, projects, docs) : issueFiling(d, found[n]!.repo, { ...ws, labels });
+    return d.keys.includes("doc") ? docFiling(d, projects, docs) : issueFiling(d, found.drafts[n]!.repo, { ...ws, labels });
   });
-  let bad = false;
-  for (const [n, f] of filings.entries()) {
-    if (typeof f !== "string") continue;
-    warn(`${found[n]!.path}: ${f}`);
-    bad = true;
-  }
-  if (bad) die("nothing filed; fix the drafts above");
+  const posts = comments.map((c) => {
+    if (typeof c === "string") return c;
+    const target = targets.find((t) => t.identifier === c.ident);
+    return target ? { ...c, target } : `no issue ${c.ident} in Linear`;
+  });
+  const problems = [...filings.map((f, n) => [found.drafts[n]!, f] as const), ...posts.map((p, n) => [found.comments[n]!, p] as const)]
+    .filter((p): p is readonly [Found, string] => typeof p[1] === "string");
+  for (const [f, why] of problems) warn(`${f.path}: ${why}`);
+  if (problems.length) die("nothing filed or posted; fix the files above");
 
-  say(`Filing as ${ws.viewer.displayName}, one draft at a time.`);
+  say(`Filing and posting as ${ws.viewer.displayName}, one at a time.`);
   let filed = 0;
   const fresh: Doc[] = [];
   for (const [n, f] of (filings as Filing[]).entries()) {
-    const path = found[n]!.path;
-    say();
-    say(rule(`Draft ${n + 1} of ${found.length} · ${found[n]!.repo}`));
-    say(`   ${dim(`${path} · written ${written(path)}`)}`);
+    header(`Draft ${n + 1} of ${found.drafts.length}`, found.drafts[n]!);
     say(`   ${cyan(f.shown)}`);
     say();
     say(`   ${bold(f.title)}`);
     say();
     say(gutter(f.preview, f.diff ? diffColor : undefined));
     say();
-    if (!/^[yY]$/.test(askTty(bold("File this one? [y/N] ")))) {
-      say(yellow("– kept"));
-      continue;
-    }
-    // Moved aside first: if Linear takes it but the answer is lost, a rerun
-    // must not file it again.
-    const filing = path.replace(/\.md$/, ".filing");
-    renameSync(path, filing);
-    try {
-      const data = await linear.gql(f.mutation, f.variables);
-      say(green(`✓ ${f.filed(data)}`));
-      if (f.doc) fresh.push(f.doc(data));
-      rmSync(filing);
-      filed++;
-    } catch (e) {
-      if (!(e instanceof LinearError)) throw e;
-      warn(e.message);
-      if (e.kind === "offline") {
-        warn(`no answer from Linear, so it may be filed; check, then delete ${filing} or rename it back to .md`);
-      } else {
-        renameSync(filing, path);
-        warn("Linear refused it; the draft is kept");
-      }
-    }
+    if (!confirmed("File this one? [y/N] ")) continue;
+    const data = await once(found.drafts[n]!.path, ".filing", "filed", "draft", () => linear.gql(f.mutation, f.variables));
+    if (data === undefined) continue;
+    say(green(`✓ ${f.filed(data)}`));
+    if (f.doc) fresh.push(f.doc(data));
+    filed++;
+  }
+
+  let posted = 0;
+  for (const [n, c] of (posts as (Comment & { target: Target })[]).entries()) {
+    const closed = ["completed", "canceled"].includes(c.target.state.type);
+    header(`Comment ${n + 1} of ${found.comments.length}`, found.comments[n]!);
+    say(`   ${cyan(`comment · ${c.ident} · `)}${(closed ? yellow : cyan)(shown(c.target.state.name))}`);
+    say();
+    say(`   ${bold(shown(c.target.title))}`);
+    say();
+    say(gutter(c.text.replace(/\n+$/, "")));
+    say();
+    if (!confirmed("Post this one? [y/N] ")) continue;
+    // Without the dispatcher's marker, so it reads as Nick's, as if pasted.
+    const sent = await once(found.comments[n]!.path, ".posting", "posted", "comment", () =>
+      linear.gql("mutation($id: String!, $b: String!) { commentCreate(input: {issueId: $id, body: $b}) { success } }", {
+        id: c.target.id,
+        b: c.text,
+      }));
+    if (sent === undefined) continue;
+    say(green(`✓ posted on ${c.ident}  ${c.target.url}`));
+    posted++;
   }
   say();
-  say(bold(`filed ${filed} of ${found.length}`));
+  say(bold(`filed ${filed} of ${found.drafts.length} drafts, posted ${posted} of ${found.comments.length} comments`));
   return fresh;
 }
 

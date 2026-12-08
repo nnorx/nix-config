@@ -318,6 +318,84 @@ kase("file_no_backlog", "file: a team with no backlog state: into the first not-
   assert.ok(!out.includes("· into Queued"), "never Queued");
 });
 
+// --- file: comments --------------------------------------------------------------
+
+/** demo/.git/linear-comments/<name> holding text, with TST-1 in Linear as change leaves it. */
+function commentFile(c: Case, text: string, name = "comment-TST-1.md", change: (i: any) => void = () => {}): string {
+  if (!existsSync(c.demo)) c.repo("demo");
+  c.issue("issue-1", change);
+  const dir = `${c.demo}/.git/linear-comments`;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}/${name}`, text);
+  return `${dir}/${name}`;
+}
+
+kase("comment_posted", "file: a comment: posted as written, as Nick's own, the file gone", async (c) => {
+  const text = "Merged in #12.\n\nThe follow-up is TST-9.\n";
+  const f = commentFile(c, text);
+  const { status, out } = await c.ns(["file"], { tty: "y\n" });
+  assert.equal(status, 0);
+  assert.ok(out.includes("comment · TST-1 · ") && out.includes("\x1b[36mQueued"), "an open issue's state, not in yellow");
+  assert.ok(out.includes("Fix the widget"), "the issue's title");
+  assert.deepEqual(c.ops("commentCreate").map((l) => l.variables), [{ id: "issue-1", b: text }], "the file's text, no marker");
+  assert.ok(!existsSync(f) && !existsSync(f.replace(/\.md$/, ".posting")), "the file gone");
+  assert.ok(out.includes("posted on TST-1  https://linear.app/test/issue/TST-1"));
+  assert.match(out, /filed 0 of 0 drafts, posted 1 of 1 comments/);
+}, true);
+
+for (const [name, file, text, why] of [
+  ["name", "TST-1.md", "Text.\n", "a comment file is named comment-<TEAM>-<number>.md"],
+  ["control", "comment-TST-1.md", "A bell \x07 here.\n", "contains control or invisible characters (U+0007 on line 1)"],
+  ["empty", "comment-TST-1.md", "\n\n", "empty"],
+]) {
+  kase(`comment_bad_${name}`, `file: a comment file, bad by its ${name}: nothing filed or posted`, async (c) => {
+    drafts(c);
+    const f = commentFile(c, text!, file);
+    const { status, out } = await c.ns(["file"]);
+    assert.equal(status, 1);
+    assert.ok(out.includes(`${f}: ${why}`), why);
+    assert.ok(out.includes("nothing filed or posted"));
+    assert.deepEqual([...c.ops("issueCreate"), ...c.ops("commentCreate")], [], "nothing filed or posted");
+    assert.ok(existsSync(f) && existsSync(`${c.handoff}/good.md`), "both kept");
+  });
+}
+
+kase("comment_unknown_issue", "file: a comment on an issue Linear does not know: nothing filed or posted", async (c) => {
+  drafts(c);
+  commentFile(c, "Text.\n");
+  const f = commentFile(c, "Text.\n", "comment-TST-7.md");
+  const { status, out } = await c.ns(["file"]);
+  assert.equal(status, 1);
+  assert.ok(out.includes(`${f}: no issue TST-7 in Linear`), out);
+  assert.equal(c.ops("targets").length, 1, "every issue in one query");
+  assert.deepEqual([...c.ops("issueCreate"), ...c.ops("commentCreate")], [], "nothing filed or posted");
+});
+
+kase("comment_skipped", "file: a draft filed, then a comment on a closed issue, its state in yellow, skipped and kept", async (c) => {
+  drafts(c);
+  const f = commentFile(c, "Text.\n", "comment-TST-1.md", (i) => (i.state = { name: "Done", type: "completed" }));
+  const { status, out } = await c.ns(["file"], { tty: "y\nn\n" });
+  assert.equal(status, 0);
+  assert.ok(out.indexOf("Draft 1 of 1") < out.indexOf("Comment 1 of 1"), "drafts first");
+  assert.ok(out.includes("comment · TST-1 · ") && out.includes("\x1b[33mDone"), "a closed issue's state, in yellow");
+  assert.deepEqual(c.ops("commentCreate"), [], "nothing posted");
+  assert.ok(existsSync(f), "the skipped comment kept");
+  assert.match(out, /filed 1 of 1 drafts, posted 0 of 1 comments/);
+}, true);
+
+kase("comment_offline", "file: Linear does not answer the post: the file left as .posting, not offered again", async (c) => {
+  const f = commentFile(c, "Text.\n");
+  const posting = f.replace(/\.md$/, ".posting");
+  writeFileSync(`${c.dir}/linear/down-on-commentCreate`, "");
+  const { out } = await c.ns(["file"], { tty: "y\n" });
+  assert.ok(out.includes(`no answer from Linear, so it may be posted; check, then delete ${posting} or rename it back to .md`), out);
+  assert.ok(existsSync(posting) && !existsSync(f), "left as .posting");
+  assert.match(out, /posted 0 of 1 comments/);
+  const again = await c.ns(["file"]);
+  assert.ok(again.out.includes(`${posting} was being posted when a run was cut off`), again.out);
+  assert.equal(c.ops("commentCreate").length, 1, "not offered again");
+}, true);
+
 // --- a run's brief -----------------------------------------------------------------
 // forge.test.ts has the rest of a run in forge mode; these are the cases on a
 // repo with preflight, whose brief a handoff's comment carries.

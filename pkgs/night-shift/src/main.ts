@@ -22,7 +22,8 @@ import { die, Fatal, say, warn } from "./util.ts";
 import { loadConfig, safe } from "./work.ts";
 
 const USAGE = `usage: night-shift run      take finished work back to Linear, then start queued work
-       night-shift file     create Linear issues from drafts in each repo's .git/linear-handoff/
+       night-shift file     create Linear issues from drafts in each repo's .git/linear-handoff/,
+                            and post the comments in its .git/linear-comments/
        night-shift check    confirm the key, states, repo labels and tools
        night-shift status   what each issue's agent is doing
        night-shift resume <ID> <answer>

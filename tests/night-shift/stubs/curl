@@ -14,7 +14,8 @@
 #           every request fails as an unresolved host does. Projects and
 #           their documents are linear/projects.json, an array of {id, name,
 #           status, documents: [{id, title, content, updatedAt, url}]}. With
-#           linear/lag, lists lag the first doc write, as Linear's can.
+#           linear/lag, lists lag the first doc write, as Linear's can. With
+#           linear/down-on-<op>, that op alone fails as linear-down does.
 #   GitHub  https://api.github.com/..., read with -w '\n%{http_code}'. The
 #           answer is the file github: the status code on its first line, the
 #           body after it; with no such file, 200 and []. {tool: "github", url}.
@@ -92,6 +93,7 @@ if [[ $url == https://api.linear.app/graphql ]]; then
     *issueUpdate*) op=issueUpdate ;;
     *commentCreate*) op=commentCreate ;;
     *'issue(id:'*) op=issue ;;
+    *'$f: IssueFilter'*) op=targets ;;
     *includeArchived*) op=tidy ;;
     *'after: $after'*) op=backlog ;;
     *'state: {name: {eq: $s}}'*) op=queued ;;
@@ -102,6 +104,10 @@ if [[ $url == https://api.linear.app/graphql ]]; then
     *) op=unknown ;;
   esac
   record --arg op "$op" --argjson v "$vars" '{tool: "linear", op: $op, variables: $v}'
+  if [[ -f $dir/linear/down-on-$op ]]; then
+    echo "curl: (6) Could not resolve host: api.linear.app" >&2
+    exit 6
+  fi
   issue_file() { echo "$dir/linear/issues/$(jq -r .id <<<"$vars").json"; }
   case $op in
     projects) jq -c '{data: {projects: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: [.[] | {id, name}]}}}' <<<"$listed" ;;
@@ -154,6 +160,10 @@ if [[ $url == https://api.linear.app/graphql ]]; then
     queued)
       jq -c --arg s "$(jq -r .s <<<"$vars")" \
         '{data: {issues: {nodes: [.[] | select(.state.name == $s) | {id, priority, createdAt}]}}}' <<<"$all"
+      ;;
+    targets)
+      jq -c --argjson f "$(jq -c .f <<<"$vars")" '($f.or | map("\(.team.key.eq)-\(.number.eq)")) as $want
+        | {data: {issues: {nodes: [.[] | select(.identifier | IN($want[])) | {id, identifier, title, url, state}]}}}' <<<"$all"
       ;;
     tidy)
       jq -c --argjson ids "$(jq -c .ids <<<"$vars")" \
