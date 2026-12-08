@@ -444,6 +444,9 @@
     immich = 2283;
     immichMachineLearning = 3003;
 
+    # Navidrome, on vault's loopback (hosts/vault/navidrome.nix).
+    navidrome = 4533;
+
     # Drives' health logs (modules/smartctl.nix): on the collector's loopback,
     # and on each other driveHealthTarget's address.
     smartctlExporter = 9633;
@@ -478,6 +481,13 @@
       segments = [ "trusted" ];
       probe = "/api/server/ping";
       # On the array, which btrbk snapshots and the offsite drives copy.
+      backup = "array";
+    };
+    music = {
+      host = "vault";
+      port = "navidrome";
+      segments = [ "trusted" ];
+      probe = "/ping";
       backup = "array";
     };
   };
