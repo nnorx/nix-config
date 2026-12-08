@@ -175,7 +175,7 @@
       checks.x86_64-linux = import ./tests {
         pkgs = pkgsFor.x86_64-linux;
         unstable = unstableFor.x86_64-linux;
-        inherit net;
+        inherit net sops-nix;
       };
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);

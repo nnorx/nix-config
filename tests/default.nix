@@ -9,6 +9,7 @@
   pkgs,
   unstable,
   net,
+  sops-nix,
 }:
 pkgs.lib.genAttrs
   [
@@ -38,6 +39,7 @@ pkgs.lib.genAttrs
     "home-assistant"
     "journal-upload"
     "log-alerts"
+    "sops-pq"
   ]
   (
     name:
@@ -45,9 +47,9 @@ pkgs.lib.genAttrs
       test = import ./${name}.nix;
     in
     # Each test gets the arguments it names: most take `net`, grafana takes
-    # `unstable` too, and deploy-agent takes none.
+    # `unstable` too, sops-pq takes `sops-nix`, and deploy-agent takes none.
     pkgs.testers.runNixOSTest (
-      test (builtins.intersectAttrs (builtins.functionArgs test) { inherit net unstable; })
+      test (builtins.intersectAttrs (builtins.functionArgs test) { inherit net unstable sops-nix; })
     )
   )
 // {
