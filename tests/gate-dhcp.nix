@@ -41,15 +41,20 @@ in
       };
     };
 
-    # The device, with its test MAC set by udev as the VLAN appears, before
-    # dhcpcd asks.
-    device = {
-      imports = [ (topology.onSegment reserved.segment null) ];
-      systemd.network.links."10-${reserved.segment}" = {
-        matchConfig.OriginalName = reserved.segment;
-        linkConfig.MACAddress = topology.testMac.${deviceName};
+    # The device. Its VLAN is created with its test MAC, so dhcpcd, whenever it
+    # asks, asks with that MAC.
+    device =
+      { lib, ... }:
+      {
+        imports = [ (topology.onSegment reserved.segment null) ];
+        # NixOS's own script, plus the address.
+        systemd.services."${reserved.segment}-netdev".script = lib.mkForce ''
+          ip link show dev ${reserved.segment} >/dev/null 2>&1 && ip link delete dev ${reserved.segment}
+          ip link add link trunk name ${reserved.segment} address ${topology.testMac.${deviceName}} \
+            type vlan id ${toString seg.${reserved.segment}.id}
+          ip link set dev ${reserved.segment} up || true
+        '';
       };
-    };
 
     stranger = topology.onSegment reserved.segment null;
   };
