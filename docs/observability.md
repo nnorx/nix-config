@@ -64,7 +64,7 @@ collector, from `/run/fleet-metrics`:
 | `fleet_main_revision_info`, `fleet_main_revision_checked_timestamp_seconds` | core5 | `fleet-main-revision`, `git ls-remote` against main | 30 minutes |
 | `fleet_array_*` | vault | `fleet-btrfs` | 5 minutes |
 | `fleet_tang_binding_*` | vault | `fleet-tang-binding` | A day |
-| `fleet_offsite_last_success_timestamp_seconds` | vault | `offsite-drive@`, and `fleet-offsite` at boot | Each drive's run |
+| `fleet_offsite_*` | vault | `offsite-drive@`, and `fleet-offsite` at boot | Each drive's run |
 | `fleet_immich_dump_last_timestamp_seconds` | vault | `fleet-immich` | An hour |
 
 Metrics carry totals and names, never a client, a domain, a MAC address or a
@@ -188,6 +188,7 @@ revision, root device, last upgrade and failed units.
 | `WireGuardPeerSilent` | A peer has not connected in 90 days | info | Review it, or revoke it in `lib/wireguard-keys.nix` |
 | `ScrubStale` | No completed array scrub in 40 days | warning | `btrfs scrub status /srv/top` on vault |
 | `BackupStale` | No offsite drive run in 35 days, or one drive in 70 | warning | Plug in the drive that is due (vault.md, "Offsite drives") |
+| `OffsiteDriveFilling` | An offsite drive over 80% full | warning | A bigger pair, or a shorter `--keep-last` |
 | `ImmichDumpStale` | Immich has dumped no database in 2 days | warning | `journalctl -u immich-server` on vault, and `/srv/photos/backups` |
 | `SudoFailed` | sudo refused a password in 15 minutes | critical | Its `sudo` lines, as in Logs |
 | `Fail2banBan` | fail2ban banned an address in 15 minutes | warning | Its `fail2ban` lines |
@@ -212,14 +213,8 @@ findings changed, or "scan failed" after two tries.
 
 **Grafana's `admin` password** is in sops on core5, and evaluation fails without
 it. Grafana reads it only on first start, to create the account: change it later
-in Grafana's profile page, then the secret to match. From the repo, in your own
-terminal:
-
-```bash
-read -rs pw
-printf '%s' "$pw" | jq -R . | sops set --value-stdin secrets/core5.yaml '["grafana-admin-password"]'
-unset pw
-```
+in Grafana's profile page, then the secret to match with `secret-set core5
+grafana-admin-password`.
 
 **The `metrics` login** is how `adguard-metrics` reads AdGuard. Its password
 and bcrypt hash are a pair in each resolver's sops file,

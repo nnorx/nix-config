@@ -25,20 +25,29 @@ let
   last = "/var/lib/offsite-drives";
   textfileDir = "/run/fleet-metrics";
 
-  # When each drive last took a backup, for BackupStale. Rewritten at boot,
-  # since /run starts empty.
+  # Each drive's file holds when it last took a backup, for BackupStale, then
+  # its filesystem's used and total bytes at that run, for
+  # OffsiteDriveFilling, which older files lack. Rewritten at boot, since
+  # /run starts empty.
   state = pkgs.writeShellApplication {
     name = "fleet-offsite";
     runtimeInputs = [ pkgs.coreutils ];
     text = ''
-      tmp=$(mktemp -p ${textfileDir})
-      {
-        echo '# HELP fleet_offsite_last_success_timestamp_seconds When each offsite drive last took a backup.'
-        echo '# TYPE fleet_offsite_last_success_timestamp_seconds gauge'
+      series() {
+        echo "# HELP fleet_offsite_$1 $2"
+        echo "# TYPE fleet_offsite_$1 gauge"
         for f in ${last}/*; do
           [ -f "$f" ] || continue
-          echo "fleet_offsite_last_success_timestamp_seconds{drive=\"''${f##*/}\"} $(cat "$f")"
+          read -r -a v <"$f"
+          [ -n "''${v[$3]:-}" ] || continue
+          echo "fleet_offsite_$1{drive=\"''${f##*/}\"} ''${v[$3]}"
         done
+      }
+      tmp=$(mktemp -p ${textfileDir})
+      {
+        series last_success_timestamp_seconds "When each offsite drive last took a backup." 0
+        series used_bytes "Bytes used on each offsite drive at its last backup." 1
+        series size_bytes "Each offsite drive's filesystem size at its last backup." 2
       } >"$tmp"
       chmod 0644 "$tmp"
       mv "$tmp" ${textfileDir}/offsite.prom
@@ -108,12 +117,14 @@ let
       restic backup --no-cache --host vault "$source"
       restic forget --no-cache --keep-last 12 --prune
       restic check --no-cache --read-data-subset=10%
+      # As root, ext4's reserve is room too, so the whole size counts.
+      read -r used size < <(df --output=used,size -B1 "$drive" | tail -n 1)
       # Not close: the push says unplug, so a drive left mounted or open
       # fails the run instead.
       umount "$drive"
       cryptsetup close "$label"
 
-      date +%s >${last}/"$label"
+      echo "$(date +%s) $used $size" >${last}/"$label"
       fleet-offsite
     '';
   };

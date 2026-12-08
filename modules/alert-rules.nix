@@ -602,6 +602,14 @@ in
           annotations.summary = "{{ if $labels.drive }}Offsite drive {{ $labels.drive }} has taken no backup from {{ $labels.instance }} in 70 days.{{ else }}No offsite drive has taken a backup from {{ $labels.instance }} in 35 days.{{ end }}";
         }
         {
+          # As of each drive's last run. A full drive fails its backup before
+          # prune, so this leaves room to act at the next swap.
+          alert = "OffsiteDriveFilling";
+          expr = "max by (instance, drive) (fleet_offsite_used_bytes / fleet_offsite_size_bytes) > 0.8";
+          labels.severity = "warning";
+          annotations.summary = "Offsite drive {{ $labels.drive }} for {{ $labels.instance }} is {{ $value | humanizePercentage }} full.";
+        }
+        {
           # Immich dumps its database nightly onto the array (hosts/vault/immich.nix).
           # Two nights missed, so one slow night is not an alert.
           alert = "ImmichDumpStale";
