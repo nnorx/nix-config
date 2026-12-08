@@ -289,11 +289,11 @@
 
   # The UIs that administer something, as names in `ports`, which from trusted
   # only the admin `devices` reach on servers, as with SSH. The rest of trusted
-  # keeps everything else there, Home Assistant and DNS among it.
+  # keeps everything else there, Home Assistant and DNS among it. A UI behind a
+  # host's proxy is an `admin` entry in `services` instead.
   adminPorts = [
     "unifiUi"
     "adguardWeb"
-    "grafana"
   ];
 
   # The tunnel MTU, on gate and every peer. Over a mobile hotspot,
@@ -483,9 +483,10 @@
   };
 
   # The house's web UIs, at https://<name>.<domain> through each host's proxy;
-  # <domain> is `services-domain` in sops, never here. `upstream` ("http") and
-  # `grantable` (true) are optional, defaulted in the readers, and
-  # modules/net-assertions.nix refuses an attribute it does not know.
+  # <domain> is `services-domain` in sops, never here. `upstream` ("http"),
+  # `grantable` (true) and `admin` (false) are optional, defaulted in the
+  # readers, and modules/net-assertions.nix refuses an attribute it does not
+  # know.
   services = {
     grafana = {
       host = "core5";
@@ -493,6 +494,8 @@
       port = "grafana";
       # Segments that reach it; what a peer reaches is `segments.vpn.grants`.
       segments = [ "trusted" ];
+      # From those segments, the admin `devices` alone.
+      admin = true;
       # What core5's probe asks for. It must answer without a login.
       probe = "/api/health";
       # The offboxPush entry backing up its state; null, as it is provisioned.

@@ -88,7 +88,7 @@ alert still shows as firing there: silences are Alertmanager's.
 
 ## Access
 
-- **Grafana**, at `https://grafana.<domain>`, from the admin machines.
+- **Grafana**, at `https://grafana.<domain>`, from admin machines.
 - **vmui**, for ad hoc queries: `ssh -L <port>:127.0.0.1:<port> core5` with
   `ports.victoriaMetrics`, then `http://localhost:<port>/vmui`.
 - **The `diag` login** queries each store through its vmauth alone

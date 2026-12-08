@@ -506,6 +506,7 @@ let
   serviceOptionalKeys = [
     "upstream"
     "grantable"
+    "admin"
   ];
 
   # The segments that reach a host without a gate rule of their own: its own,
@@ -617,6 +618,23 @@ let
           message = ''
             net.services.${name}.grantable is ${builtins.toJSON svc.grantable}, which must be
             true or false. Leave it out for true.
+          '';
+        }
+        {
+          assertion =
+            !(svc.admin or false)
+            || lib.any (d: (d.admin or false) && lib.elem d.segment segs) (builtins.attrValues devices);
+          message = ''
+            net.services.${name}.admin is set, but no device marked admin in
+            net.devices is on ${builtins.toJSON segs}, so its proxy would refuse
+            everyone. Mark the admin machines, or leave `admin` out.
+          '';
+        }
+        {
+          assertion = builtins.isBool (svc.admin or false);
+          message = ''
+            net.services.${name}.admin is ${builtins.toJSON svc.admin}, which must be
+            true or false. Leave it out for false.
           '';
         }
       ]
