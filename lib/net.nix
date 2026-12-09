@@ -292,7 +292,6 @@
   # keeps everything else there, Home Assistant and DNS among it. A UI behind a
   # host's proxy is an `admin` entry in `services` instead.
   adminPorts = [
-    "unifiUi"
     "adguardWeb"
   ];
 
@@ -418,7 +417,7 @@
     adguardWeb = 3000;
 
     # UniFi controller, in containers on core5, which the switch and AP reach.
-    unifiUi = 8443; # HTTPS admin UI
+    unifiUi = 8443; # HTTPS admin UI, on core5's loopback behind its proxy
     unifiInform = 8080; # devices POST their state here
     unifiStun = 3478; # UDP, keeps devices reachable behind NAT
     unifiDiscovery = 10001; # UDP, device discovery
@@ -515,6 +514,18 @@
       segments = [ "trusted" ];
       probe = "/ping";
       backup = "array";
+    };
+    unifi = {
+      host = "core5";
+      port = "unifiUi";
+      segments = [ "trusted" ];
+      admin = true;
+      # It administers the network, so no tunnel peer may hold it.
+      grantable = false;
+      # The controller serves TLS itself, with its own certificate.
+      upstream = "https";
+      probe = "/status";
+      backup = "unifi-backup";
     };
   };
 }

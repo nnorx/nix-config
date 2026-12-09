@@ -9,8 +9,8 @@
 # Caddy starts, a trusted source reaches Immich, uploads and opens its
 # websocket through it, the collector reaches its probe alone, another source
 # on servers gets a 403, an `admin` site answers the admin machines alone,
-# core5's HTTPS probes pass from the collector, and a renewed certificate is
-# served after a reload.
+# as does one whose service serves TLS itself, core5's HTTPS probes pass from
+# the collector, and a renewed certificate is served after a reload.
 # A failed reload fails the unit and is tried again, a symlink to a root-only
 # file goes no further than lego's user could read, and a 502 logs no client.
 { net }:
@@ -26,14 +26,18 @@ let
       builtins.filter (d: d.admin or false && d.segment == "trusted") (builtins.attrValues net.devices)
     )).ip;
 
-  # A second site, `admin`, in front of a stand-in UI.
+  # A second site, `admin`, in front of a stand-in UI, and its twin serving
+  # TLS itself, as the UniFi controller does.
   console = "console.${domain}";
   consolePort = 8099;
+  tlsConsole = "tls-console.${domain}";
+  tlsConsolePort = 8098;
   testNet = net // {
     ports = net.ports // {
       console = consolePort;
+      tlsConsole = tlsConsolePort;
     };
-    services = net.services // {
+    services = net.services // rec {
       console = {
         host = "vault";
         port = "console";
@@ -42,13 +46,18 @@ let
         backup = null;
         admin = true;
       };
+      tls-console = console // {
+        port = "tlsConsole";
+        upstream = "https";
+      };
     };
   };
   state = "/var/lib/services-certificate";
   issued = "${state}/certificates";
   live = "/var/lib/caddy-certificate/live";
 
-  # A root, two leaves for *.<domain> told apart by serial, and pebble's own.
+  # A root, two leaves for *.<domain> told apart by serial, pebble's own, and
+  # a self-signed one for the TLS console.
   standIn =
     pkgs:
     pkgs.runCommand "stand-in-certificates" { nativeBuildInputs = [ pkgs.openssl ]; } ''
@@ -64,6 +73,7 @@ let
       printf 'subjectAltName=DNS:localhost\n' >ext
       openssl req $ec -keyout pebble.key -out pebble.csr -subj /CN=localhost
       openssl x509 -req -in pebble.csr -CA ca.pem -CAkey ca.key -set_serial 3 -days 3650 -extfile ext -out pebble.crt
+      openssl req -x509 $ec -keyout self.key -out self.pem -subj /CN=localhost -days 3650
     '';
 
   # trusted and servers on one wire, where gate would route between them.
@@ -177,6 +187,13 @@ in
           wantedBy = [ "multi-user.target" ];
           serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server ${toString consolePort} --bind 127.0.0.1 --directory ${pkgs.writeTextDir "index.html" "console"}";
         };
+        systemd.services.tls-console = {
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig = {
+            ExecStart = "${lib.getExe pkgs.socat} OPENSSL-LISTEN:${toString tlsConsolePort},bind=127.0.0.1,fork,reuseaddr,verify=0,cert=/etc/stand-in/self.pem,key=/etc/stand-in/self.key TCP:127.0.0.1:${toString consolePort}";
+            DynamicUser = true;
+          };
+        };
 
         services.immich.machine-learning.enable = false;
         virtualisation = {
@@ -215,6 +232,7 @@ in
       networking.hosts.${vault.ip} = [
         name
         console
+        tlsConsole
       ];
       environment.systemPackages = [ pkgs.openssl ];
       security.pki.certificateFiles = [ "${standIn pkgs}/ca.pem" ];
@@ -304,13 +322,26 @@ in
             code = client.succeed(f"curl -s --interface {source} -o /dev/null -w '%{{http_code}}' " + site)
             assert code == "403", (source, code)
 
+    with subtest("an https upstream, self-signed, serves the admin machines and the collector's probe alone"):
+        vault.wait_for_open_port(${toString tlsConsolePort}, "localhost")
+        vault.fail("curl -sf http://127.0.0.1:${toString tlsConsolePort}/")
+        site = "https://${tlsConsole}"
+        def code(source, path, *args):
+            return client.succeed(f"curl -s --interface {source} {' '.join(args)} -o /dev/null -w '%{{http_code}}' {site}{path}")
+        assert client.succeed(f"curl -sf --interface ${admin} {site}/") == "console"
+        assert client.succeed(f"curl -sf --interface ${collector} {site}/") == "console"
+        assert code("${collector}", "/index.html") == "403"
+        assert code("${collector}", "/", "-X POST") == "403"
+        for source in ("${trusted}", "${other}"):
+            assert code(source, "/") == "403", source
+
     with subtest("core5's probes pass by the name, at the address, and verify the certificate"):
         client.wait_for_unit("prometheus-blackbox-exporter.service")
         def probe(service, path):
             url = f"http://127.0.0.1:${toString net.ports.blackboxExporter}/probe?module=https-{service}&target=https://${vault.ip}{path}"
             text = client.succeed(f"curl -sf '{url}'")
             return text, client.succeed(f"curl -sf '{url}&debug=true'")
-        for service, path in (("photos", "/api/server/ping"), ("console", "/")):
+        for service, path in (("photos", "/api/server/ping"), ("console", "/"), ("tls-console", "/")):
             text, debug = probe(service, path)
             assert "\nprobe_success 1\n" in text, debug
             assert "\nprobe_ssl_last_chain_expiry_timestamp_seconds " in text, text
