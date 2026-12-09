@@ -188,8 +188,10 @@ is down, the request retries over DoH to Cloudflare or Quad9 by address.
 DNS-over-TLS to Quad9, not the resolvers it monitors (`hosts/core5/dns.nix`).
 Its **time**: Cloudflare's, by address.
 
-**Pings to the public resolvers** (`modules/blackbox.nix`), every 30 seconds,
-for `WanDown`.
+**Probes of the public resolvers** (`modules/blackbox.nix`): a ping every 30
+seconds, for `WanDown`, and every 5 minutes each service's name, over
+DNS-over-TLS to Quad9, for `PublicNameAnswered`. Quad9 asks the zone's DNS
+provider when its cache has no answer, so the provider sees the names too.
 
 **Off-box backups** (`modules/offbox-push.nix`). The newest UniFi and Home
 Assistant backups, age-encrypted to a key core5 does not hold, pushed to a

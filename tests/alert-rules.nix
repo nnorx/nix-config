@@ -143,6 +143,99 @@ let
         inherit instance rcode;
       } "0+${toString n}x40"
     ) perMinute;
+  # The service probes' series, as modules/blackbox.nix labels them: by the
+  # service's host, and by the public resolver's address.
+  https = instance: service: {
+    job = "probe-https";
+    inherit instance service;
+  };
+  publicName = instance: service: type: {
+    job = "probe-public-name";
+    inherit instance service type;
+  };
+  answered = service: {
+    instance = net.metricsCollector;
+    inherit service;
+    severity = "critical";
+    summary = "Public DNS has a record for ${service}, which nothing here publishes.";
+  };
+
+  # PublicNameAnswered, at the probes' own cadence: a sample every 5 minutes,
+  # and an evaluation every 30 seconds.
+  probes =
+    let
+      first = (lib.head net.encryptedResolvers).ip;
+      second = (lib.last net.encryptedResolvers).ip;
+    in
+    [
+      # One resolver answers photos' A from 20 minutes in, and keeps
+      # answering: quiet after the first answer, firing after the second.
+      # AAAA and the other address have no record.
+      {
+        interval = "5m";
+        input_series = [
+          (series "probe_dns_answer_rrs" (publicName first "photos" "A") "0x3 1x6")
+          (series "probe_dns_answer_rrs" (publicName first "photos" "AAAA") "0x9")
+          (series "probe_dns_answer_rrs" (publicName second "photos" "A") "0x9")
+        ];
+        alert_rule_test = [
+          (expect "21m" "PublicNameAnswered" "fleet" [ ])
+          (expect "27m" "PublicNameAnswered" "fleet" [ (answered "photos") ])
+          (expect "45m" "PublicNameAnswered" "fleet" [ (answered "photos") ])
+        ];
+      }
+      # One answer, then none: a stray answer alone.
+      {
+        interval = "5m";
+        input_series = [
+          (series "probe_dns_answer_rrs" (publicName first "music" "A") "0x3 1 0x5")
+        ];
+        alert_rule_test = [
+          (expect "21m" "PublicNameAnswered" "fleet" [ ])
+          (expect "27m" "PublicNameAnswered" "fleet" [ ])
+          (expect "40m" "PublicNameAnswered" "fleet" [ ])
+        ];
+      }
+      # A series answering from its first probe: one sample is not two.
+      {
+        interval = "5m";
+        input_series = [
+          (series "probe_dns_answer_rrs" (publicName first "music" "AAAA") "1x4")
+        ];
+        alert_rule_test = [
+          (expect "2m" "PublicNameAnswered" "fleet" [ ])
+          (expect "7m" "PublicNameAnswered" "fleet" [ (answered "music") ])
+        ];
+      }
+      # A record answered from the start, one probe timing out among the
+      # answers, then the record gone: the timeout does not end the alert, and
+      # it ends once the window holds fewer than two answers.
+      {
+        interval = "5m";
+        input_series = [
+          (series "probe_dns_answer_rrs" (publicName second "grafana" "A") "1x2 0 1x2 0x8")
+        ];
+        alert_rule_test = [
+          (expect "12m" "PublicNameAnswered" "fleet" [ (answered "grafana") ])
+          (expect "17m" "PublicNameAnswered" "fleet" [ (answered "grafana") ])
+          (expect "35m" "PublicNameAnswered" "fleet" [ (answered "grafana") ])
+          (expect "47m" "PublicNameAnswered" "fleet" [ ])
+        ];
+      }
+      # Every probe failing, with no answer: a timeout, or the way out down.
+      {
+        interval = "5m";
+        input_series =
+          map (r: series "probe_success" (publicName r.ip "photos" "A") "0x10") net.encryptedResolvers
+          ++ map (
+            r: series "probe_dns_answer_rrs" (publicName r.ip "photos" "A") "0x10"
+          ) net.encryptedResolvers;
+        alert_rule_test = [
+          (expect "45m" "PublicNameAnswered" "fleet" [ ])
+        ];
+      }
+    ];
+
   resolverUp =
     instance:
     series "probe_success" {
@@ -490,6 +583,76 @@ let
           }
         ])
         (expect "25m" "SecurityListBlocked" "fleet" [ ])
+      ];
+    }
+
+    # ServiceDown: photos fails its probe from 2 minutes in, music on the
+    # same host passes, and grafana fails one probe alone.
+    {
+      interval = "1m";
+      input_series = [
+        (series "probe_success" (https "vault" "photos") "1x2 0x10")
+        (series "probe_success" (https "vault" "music") "1x12")
+        (series "probe_success" (https "core5" "grafana") "1x3 0 1x8")
+      ];
+      alert_rule_test = [
+        (expect "6m" "ServiceDown" "fleet" [ ])
+        (expect "8m" "ServiceDown" "fleet" [
+          {
+            instance = "vault";
+            service = "photos";
+            severity = "warning";
+            summary = "photos on vault has failed its HTTPS probe for 5 minutes.";
+          }
+        ])
+      ];
+    }
+
+    # CertificateExpiring: vault's certificate has 10 days left, core5's 30,
+    # each read from every service on its host.
+    {
+      interval = "1m";
+      input_series = [
+        (series "probe_ssl_last_chain_expiry_timestamp_seconds" (https "vault" "photos")
+          "${atS (10 * 86400)}x5"
+        )
+        (series "probe_ssl_last_chain_expiry_timestamp_seconds" (https "vault" "music")
+          "${atS (10 * 86400)}x5"
+        )
+        (series "probe_ssl_last_chain_expiry_timestamp_seconds" (https "core5" "grafana")
+          "${atS (30 * 86400)}x5"
+        )
+      ];
+      alert_rule_test = [
+        (expect "2m" "CertificateExpiring" "fleet" [
+          {
+            instance = "vault";
+            severity = "warning";
+            summary = "The services' certificate on vault expires in under 14 days.";
+          }
+        ])
+      ];
+    }
+
+    # ScrapeDown covers the new probe jobs as the others: every target of
+    # probe-https stops answering its scrape, and one of probe-public-name's.
+    {
+      interval = "1m";
+      input_series = [
+        (series "up" (https "vault" "photos") "1x2 0x20")
+        (series "up" (https "core5" "grafana") "1x2 0x20")
+        (series "up" (publicName (lib.head net.encryptedResolvers).ip "photos" "A") "0x22")
+        (series "up" (publicName (lib.last net.encryptedResolvers).ip "photos" "A") "1x22")
+      ];
+      alert_rule_test = [
+        (expect "14m" "ScrapeDown" "fleet" [
+          {
+            instance = "core5";
+            job = "probe-https";
+            severity = "warning";
+            summary = "probe-https on core5 has not answered a scrape for 10 minutes.";
+          }
+        ])
       ];
     }
 
@@ -1357,6 +1520,7 @@ pkgs.runCommand "alert-rules" { nativeBuildInputs = [ pkgs.victoriametrics ]; } 
   vmalert-tool unittest \
     --files ${file "short" "1m" short} \
     --files ${file "disk" "1m" disk} \
+    --files ${file "probes" "30s" probes} \
     --files ${file "long" "1h" long} \
     --files ${fileWith idleRules "exit-idle" "1m" exitIdleTests} \
     --files ${fileWith carriedRules "exit-carried" "1m" exitCarriedTests}

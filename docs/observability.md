@@ -39,9 +39,10 @@ Provisioning and sops recreate what it holds.
 
 ## Scrape targets
 
-Every 30 seconds. `instance` is the host's name, or for `probe-ping` the public
-resolver's address. To watch another host, add it to `metricsTargets` in
-`lib/net.nix`.
+Every 30 seconds, and `probe-public-name` every 5 minutes. `instance` is the
+host's name, or the address probed: a public resolver's for `probe-ping`, and
+Quad9's (`encryptedResolvers`) for `probe-public-name`. To watch another host,
+add it to `metricsTargets` in `lib/net.nix`.
 
 | Job | Targets | Module |
 |---|---|---|
@@ -51,6 +52,8 @@ resolver's address. To watch another host, add it to `metricsTargets` in
 | `smartctl` | `driveHealthTargets` | `modules/smartctl.nix` |
 | `probe-resolver` | Each resolver on port 53, through AdGuard, for `net.resolverProbe` | `modules/blackbox.nix` |
 | `probe-ping` | `publicResolvers`, ICMP, out through gate | `modules/blackbox.nix` |
+| `probe-https` | Each of `services`, its `probe` path at its host's address, by name | `modules/blackbox.nix` |
+| `probe-public-name` | Each service's name, A and AAAA, at `encryptedResolvers` over DNS-over-TLS | `modules/blackbox.nix` |
 | `victoriametrics`, `vmalert`, `alertmanager` | Themselves | `modules/metrics.nix`, `modules/alerting.nix` |
 
 Facts no exporter has reach the store through node_exporter's textfile
@@ -167,6 +170,9 @@ revision, root device, last upgrade and failed units.
 | `ResolverFailing` | A resolver fails its probe, or over 5% of at least 100 answers in 15 minutes are SERVFAIL, for 5 minutes | critical | DNS dashboard: answering, then SERVFAIL. `systemctl status adguardhome unbound` on the host |
 | `AdGuardStatsMissing` | `fleet_adguard_up` is 0 for 30 minutes | warning | `journalctl -u adguard-metrics` on the host. DNS works; `SecurityListBlocked` is blind |
 | `SecurityListBlocked` | A security list blocked a lookup within 15 minutes | warning | Its query log |
+| `ServiceDown` | A service fails its HTTPS probe for 5 minutes | warning | `systemctl status caddy` and the service on its host. All of a host's failing: the proxy |
+| `CertificateExpiring` | A host's certificate has under 14 days left | warning | `journalctl -u services-certificate` on the host. At expiry, `ServiceDown` takes over |
+| `PublicNameAnswered` | Public DNS answers a service's name twice in 20 minutes | critical | Revoke the DNS token, then look at the zone |
 | `ConntrackPressure` | gate's table is over 80% of its limit for 10 minutes | warning | Fleet dashboard, Network: what is suddenly busy |
 | `DhcpPoolLow` | A segment's pool is over 90% leased for 15 minutes | warning | DHCP dashboard. Widen the pool in `lib/net.nix`, or find what is taking leases |
 | `NewTrustedClient` | A device new to trusted leased in 15 minutes | warning | `sudo journalctl --namespace=kea` on gate |

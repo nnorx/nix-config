@@ -56,9 +56,13 @@ let
                   type = lib.types.listOf lib.types.str;
                   default = [ ];
                 };
+                options.file = lib.mkOption {
+                  type = lib.types.path;
+                  default = pkgs.writeText name config.content;
+                };
                 options.path = lib.mkOption {
                   type = lib.types.str;
-                  default = toString (pkgs.writeText name config.content);
+                  default = toString config.file;
                 };
               }
             )
@@ -70,6 +74,7 @@ let
         placeholder = {
           ntfy-url = "https://ntfy.sh/test-topic";
           healthchecks-ping-key = "test-ping-key";
+          services-domain = "services.example";
         };
       };
     };

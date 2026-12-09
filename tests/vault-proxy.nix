@@ -8,8 +8,9 @@
 # with lego swapped out, so its copy and reload run as they would on vault:
 # Caddy starts, a trusted source reaches Immich, uploads and opens its
 # websocket through it, the collector reaches its probe alone, another source
-# on servers gets a 403, an `admin` site answers the admin machines alone, and
-# a renewed certificate is served after a reload.
+# on servers gets a 403, an `admin` site answers the admin machines alone,
+# core5's HTTPS probes pass from the collector, and a renewed certificate is
+# served after a reload.
 # A failed reload fails the unit and is tried again, a symlink to a root-only
 # file goes no further than lego's user could read, and a 502 logs no client.
 { net }:
@@ -82,28 +83,11 @@ let
       };
     };
   };
-in
-{
-  name = "vault-proxy";
 
-  node.specialArgs = {
-    net = testNet;
-    hostname = "vault";
-  };
-
-  nodes.vault =
+  # sops-nix, as far as the proxy and the probes use it.
+  sopsStub =
     { lib, pkgs, ... }:
     {
-      imports = [
-        ../modules/proxy.nix
-        ../hosts/vault/immich.nix
-        (onWire [ vault.ip ] [ (lib.head (lib.splitString "/" net.segments.trusted.subnet)) ])
-      ];
-      options.fleetAlerts = lib.mkOption {
-        type = lib.types.attrsOf (lib.types.listOf lib.types.str);
-        default = { };
-      };
-      # sops-nix, as far as the module uses it.
       options.sops = {
         secrets = lib.mkOption {
           type = lib.types.attrsOf lib.types.attrs;
@@ -117,17 +101,44 @@ in
               {
                 options.content = lib.mkOption { type = lib.types.str; };
                 options.restartUnits = lib.mkOption { type = lib.types.listOf lib.types.str; };
+                options.file = lib.mkOption {
+                  type = lib.types.path;
+                  default = pkgs.writeText name config.content;
+                };
                 options.path = lib.mkOption {
                   type = lib.types.str;
-                  default = toString (pkgs.writeText name config.content);
+                  default = toString config.file;
                 };
               }
             )
           );
         };
       };
+      config.sops.placeholder.services-domain = domain;
+    };
+in
+{
+  name = "vault-proxy";
+
+  node.specialArgs = {
+    net = testNet;
+    hostname = "vault";
+  };
+
+  nodes.vault =
+    { lib, pkgs, ... }:
+    {
+      imports = [
+        sopsStub
+        ../modules/proxy.nix
+        ../hosts/vault/immich.nix
+        (onWire [ vault.ip ] [ (lib.head (lib.splitString "/" net.segments.trusted.subnet)) ])
+      ];
+      options.fleetAlerts = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+        default = { };
+      };
       config = {
-        sops.placeholder.services-domain = domain;
         sops.secrets.services-dns-token.path = toString (pkgs.writeText "token" "stand-in");
         # Immich's state is the array's; btrbk is not what this tests.
         environment.etc."btrbk/array.conf".text = "";
@@ -182,10 +193,15 @@ in
       };
     };
 
+  # trusted, the admin machine, another host on servers, and the collector,
+  # which runs core5's probes. Its first address on servers is the
+  # collector's, so the probes come from there.
   nodes.client =
     { pkgs, ... }:
     {
       imports = [
+        sopsStub
+        ../modules/blackbox.nix
         (onWire
           [
             trusted
@@ -287,6 +303,20 @@ in
         for source in ("${trusted}", "${other}"):
             code = client.succeed(f"curl -s --interface {source} -o /dev/null -w '%{{http_code}}' " + site)
             assert code == "403", (source, code)
+
+    with subtest("core5's probes pass by the name, at the address, and verify the certificate"):
+        client.wait_for_unit("prometheus-blackbox-exporter.service")
+        def probe(service, path):
+            url = f"http://127.0.0.1:${toString net.ports.blackboxExporter}/probe?module=https-{service}&target=https://${vault.ip}{path}"
+            text = client.succeed(f"curl -sf '{url}'")
+            return text, client.succeed(f"curl -sf '{url}&debug=true'")
+        for service, path in (("photos", "/api/server/ping"), ("console", "/")):
+            text, debug = probe(service, path)
+            assert "\nprobe_success 1\n" in text, debug
+            assert "\nprobe_ssl_last_chain_expiry_timestamp_seconds " in text, text
+        # Any path but the entry's is the proxy's 403.
+        text, debug = probe("photos", "/")
+        assert "\nprobe_success 0\n" in text and "\nprobe_http_status_code 403\n" in text, debug
 
     with subtest("a large upload and a websocket pass through"):
         api = "/api"
