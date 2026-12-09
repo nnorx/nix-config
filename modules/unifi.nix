@@ -164,14 +164,16 @@ in
         };
         environmentFiles = [ config.sops.templates."unifi-db.env".path ];
         volumes = [ "${stateDir}/config:/config" ];
-        # Published on core5's own address, because nothing else scopes them.
-        # Docker DNATs a published port in PREROUTING and forwards it to the
-        # container, so the packet never reaches INPUT, where the interface
-        # rules in hosts/core5 live. Published with no address, these listened
-        # on every address core5 holds, IPv6 included, and a second interface
-        # would have exposed them without a word.
+        # The UI on loopback alone, reached through core5's proxy
+        # (modules/proxy.nix). The devices' ports on core5's own address,
+        # because nothing else scopes them. Docker DNATs a published port in
+        # PREROUTING and forwards it to the container, so the packet never
+        # reaches INPUT, where the interface rules in hosts/core5 live.
+        # Published with no address, these listened on every address core5
+        # holds, IPv6 included, and a second interface would have exposed them
+        # without a word.
         #
-        # STUN binds like the TCP ports. The controller hands devices a STUN
+        # STUN binds like inform. The controller hands devices a STUN
         # address from the same system_ip as the inform host above, so they
         # already send to this address, and replies leave from it through the
         # same DNAT.
@@ -186,7 +188,7 @@ in
         # IPv6. The cost is that a unicast to 10001, on any IPv4
         # address core5 holds, still reaches the controller.
         ports = [
-          "${ip}:${toString net.ports.unifiUi}:8443"
+          "127.0.0.1:${toString net.ports.unifiUi}:8443"
           "${ip}:${toString net.ports.unifiInform}:8080"
           "${ip}:${toString net.ports.unifiStun}:3478/udp"
           "0.0.0.0:${toString net.ports.unifiDiscovery}:10001/udp"

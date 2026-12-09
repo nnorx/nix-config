@@ -9,6 +9,17 @@ It manages the Flex switch and the U7 Pro. Its database holds adoption state,
 SSIDs, PSKs, VLAN assignments and port profiles, none of which are in this repo
 under any approach, which makes [backups](#backups) the part that matters.
 
+## The UI
+
+`https://unifi.<domain>`, through core5's proxy
+([network.md](network.md#web-services)), from the admin machines alone, never
+a tunnel peer. Its own port, `ports.unifiUi`, is on core5's loopback, which an
+SSH tunnel reaches when the proxy is down:
+
+```bash
+ssh -L <port>:127.0.0.1:<port> core5    # then https://localhost:<port>
+```
+
 ## Containers rather than `services.unifi`
 
 Decided on evidence rather than taste. Both `unifi` and `mongodb` are unfree
@@ -45,12 +56,8 @@ controller's own database:
 2. Settings > System > Backups: set a schedule. See
    [the automated copy](#the-automated-copy) for what its interval costs.
 
-The inform host used to be a third. The controller advertises an address for
-devices to report to, and on a bridge network that is its container address in
-172.16/12, which nothing on the LAN can reach. The symptom is not an error:
-adoption appears to begin and then loops forever. `modules/unifi.nix` now seeds
-`system_ip` into `system.properties` before every start, from `lib/net.nix`, so
-it survives a volume wipe and follows the host if it renumbers.
+The inform host is not a third: `modules/unifi.nix` seeds `system_ip`
+before every start, without which adoption loops on the container's address.
 
 ## Backups
 

@@ -101,8 +101,9 @@ let
           };
 
           # QEMU's guest address, and core5's, which the module publishes the
-          # ports on. QEMU forwards only to the first, so the UI is relayed
-          # from it. No router: QEMU offers none with the network restricted.
+          # devices' ports on. QEMU forwards only to the first, so the UI is
+          # relayed from it to loopback, where the module publishes it. No
+          # router: QEMU offers none with the network restricted.
           networking = {
             useDHCP = false;
             interfaces.eth0.ipv4.addresses = [
@@ -126,7 +127,7 @@ let
             after = [ "network-addresses-eth0.service" ];
             requires = [ "network-addresses-eth0.service" ];
             serviceConfig = {
-              ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:${toString ui},bind=${guest},fork,reuseaddr TCP:${ip}:${toString ui}";
+              ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:${toString ui},bind=${guest},fork,reuseaddr TCP:127.0.0.1:${toString ui}";
               Restart = "always";
               DynamicUser = true;
             };

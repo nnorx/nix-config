@@ -92,10 +92,10 @@
     ];
   };
 
-  # The switch and AP need all four UniFi ports: the UI for us, inform for
-  # device state, STUN to stay reachable, and discovery for adoption. The
-  # MongoDB port is deliberately absent, since it is published to nothing and
-  # lives on the container network.
+  # The switch and AP need three UniFi ports: inform for device state, STUN to
+  # stay reachable, and discovery for adoption. The UI is on loopback, behind
+  # the proxy. The MongoDB port is deliberately absent, since it is published
+  # to nothing and lives on the container network.
   #
   # The UniFi ports are listed here for clarity, not for scoping. Docker DNATs
   # them to the container before INPUT, so these rules never see that traffic;
@@ -107,7 +107,6 @@
   # which opens the port on every interface.
   networking.firewall.interfaces.${net.hosts.${hostname}.iface} = {
     allowedTCPPorts = [
-      net.ports.unifiUi
       net.ports.unifiInform
       net.ports.homeAssistant
     ];

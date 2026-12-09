@@ -80,6 +80,24 @@ let
     else
       map (seg: net.segments.${seg}.subnet) s.segments;
 
+  # The service on loopback, over TLS to one that serves it itself. There its
+  # certificate is self-signed, and proves nothing a check could rely on.
+  upstream =
+    s:
+    let
+      port = toString net.ports.${s.port};
+    in
+    if (s.upstream or "http") == "https" then
+      ''
+        reverse_proxy https://localhost:${port} {
+          transport http {
+            tls_insecure_skip_verify
+          }
+        }
+      ''
+    else
+      "reverse_proxy localhost:${port}";
+
   # Those, and the collector's GET of its probe alone. Anyone else the
   # firewall lets through gets a 403 before the request reaches the service.
   site = name: s: {
@@ -96,10 +114,10 @@ let
         path ${s.probe}
       }
       handle @allowed {
-        reverse_proxy localhost:${toString net.ports.${s.port}}
+        ${upstream s}
       }
       handle @probe {
-        reverse_proxy localhost:${toString net.ports.${s.port}}
+        ${upstream s}
       }
       handle {
         respond 403
@@ -127,14 +145,6 @@ in
   ]
   ++ lib.concatLists (
     lib.mapAttrsToList (name: s: [
-      {
-        assertion = (s.upstream or "http") == "http";
-        message = ''
-          net.services.${name} sets upstream "${s.upstream}", but modules/proxy.nix speaks
-          plain HTTP to every service on loopback. A service that serves TLS
-          itself needs its site to say so.
-        '';
-      }
       {
         assertion = !(opensTCP net.ports.${s.port});
         message = ''

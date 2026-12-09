@@ -173,7 +173,8 @@ being `services-domain` in sops. `modules/proxy.nix` serves them:
 
 - **Caddy** on the host's LAN address and 443, passing a site's `segments`,
   and the collector's GET of its `probe`, to the service; else 403. No access
-  log; errors omit the request.
+  log; errors omit the request. `upstream = "https"` speaks TLS to it, the
+  certificate unchecked.
 - **One certificate**, `*.<domain>`, from Let's Encrypt over DNS-01, renewed
   by `services-certificate` (lego), checked through `net.publicResolvers`,
   since the house's resolvers answer it empty.
