@@ -1,7 +1,7 @@
 # gate's DHCP, end to end in VMs: Kea's own test passes on the config sops
-# renders, every device in lib/net.nix has a reservation, a device takes its
-# reserved address by its MAC, and a client that is not one takes a pool
-# address.
+# renders, every device in lib/net.nix has a reservation, a device on each
+# segment that has any takes its reserved address by its MAC, and a client
+# that is not one takes a pool address.
 #
 # `nix build .#checks.x86_64-linux.gate-dhcp`. It needs KVM, which forge's
 # daemon has; CI's vm-tests job runs it on pull requests.
@@ -15,9 +15,18 @@ let
   inherit (topology) isp;
   seg = net.segments;
 
-  deviceName = builtins.head (builtins.attrNames net.devices);
-  reserved = net.devices.${deviceName};
-  pool = seg.${reserved.segment}.pool;
+  # The first device by name on each segment that holds one.
+  reserved = map builtins.head (
+    builtins.attrValues (
+      builtins.groupBy (n: net.devices.${n}.segment) (builtins.attrNames net.devices)
+    )
+  );
+  segmentOf = n: net.devices.${n}.segment;
+  node = n: "${segmentOf n}device";
+
+  # The stranger asks on the first of those segments.
+  strangerSegment = segmentOf (builtins.head reserved);
+  pool = seg.${strangerSegment}.pool;
 in
 {
   name = "gate-dhcp";
@@ -41,23 +50,27 @@ in
       };
     };
 
-    # The device. Its VLAN is created with its test MAC, so dhcpcd, whenever it
-    # asks, asks with that MAC.
-    device =
-      { lib, ... }:
-      {
-        imports = [ (topology.onSegment reserved.segment null) ];
-        # NixOS's own script, plus the address.
-        systemd.services."${reserved.segment}-netdev".script = lib.mkForce ''
-          ip link show dev ${reserved.segment} >/dev/null 2>&1 && ip link delete dev ${reserved.segment}
-          ip link add link trunk name ${reserved.segment} address ${topology.testMac.${deviceName}} \
-            type vlan id ${toString seg.${reserved.segment}.id}
-          ip link set dev ${reserved.segment} up || true
-        '';
-      };
-
-    stranger = topology.onSegment reserved.segment null;
-  };
+    stranger = topology.onSegment strangerSegment null;
+  }
+  # Each device's VLAN is created with its test MAC, so dhcpcd, whenever it
+  # asks, asks with that MAC.
+  // builtins.listToAttrs (
+    map (n: {
+      name = node n;
+      value =
+        { lib, ... }:
+        {
+          imports = [ (topology.onSegment (segmentOf n) null) ];
+          # NixOS's own script, plus the address.
+          systemd.services."${segmentOf n}-netdev".script = lib.mkForce ''
+            ip link show dev ${segmentOf n} >/dev/null 2>&1 && ip link delete dev ${segmentOf n}
+            ip link add link trunk name ${segmentOf n} address ${topology.testMac.${n}} \
+              type vlan id ${toString seg.${segmentOf n}.id}
+            ip link set dev ${segmentOf n} up || true
+          '';
+        };
+    }) reserved
+  );
 
   testScript = ''
     import ipaddress
@@ -66,9 +79,9 @@ in
     start_all()
     gate.wait_for_unit("kea-dhcp4-server.service")
 
-    def address(machine):
+    def address(machine, iface):
         out = machine.wait_until_succeeds(
-            "ip -4 -o addr show dev ${reserved.segment} scope global | grep inet", timeout=120
+            f"ip -4 -o addr show dev {iface} scope global | grep inet", timeout=120
         )
         return ipaddress.ip_address(out.split()[3].split("/")[0])
 
@@ -81,13 +94,17 @@ in
         want = sorted(${builtins.toJSON (map (d: d.ip) (builtins.attrValues net.devices))})
         assert got == want, f"{got} != {want}"
 
-    with subtest("a device takes its reserved address"):
-        device.succeed("ip link show ${reserved.segment} | grep -q ${topology.testMac.${deviceName}}")
-        got = address(device)
-        assert str(got) == "${reserved.ip}", got
+    ${builtins.concatStringsSep "" (
+      map (n: ''
+        with subtest("${n} takes its reserved address on ${segmentOf n}"):
+            ${node n}.succeed("ip link show ${segmentOf n} | grep -q ${topology.testMac.${n}}")
+            got = address(${node n}, "${segmentOf n}")
+            assert str(got) == "${net.devices.${n}.ip}", got
 
+      '') reserved
+    )}
     with subtest("a client that is no device takes a pool address"):
-        got = address(stranger)
+        got = address(stranger, "${strangerSegment}")
         first = ipaddress.ip_address("${pool.first}")
         last = ipaddress.ip_address("${pool.last}")
         assert first <= got <= last, got

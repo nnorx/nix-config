@@ -138,8 +138,9 @@ Afterwards, by hand: generate forge's own fleet key, as the README's "SSH
 access" describes, rather than copying WSL's; sign in to GitHub with
 `gh auth login`; copy `~/.config/sops/age/keys.txt` if you will edit secrets
 from here; and generate forge's WireGuard key, as "Remote access" below
-describes. Set Konsole's font to Cascadia Code NF, and clone this repo to
-`~/projects/nix-config`.
+describes. On new hardware, `secret-set gate mac-forge` with the radio's MAC,
+then deploy gate. Set Konsole's font to Cascadia Code NF, and clone this repo
+to `~/projects/nix-config`.
 
 Then install Claude Code, which comes from Anthropic's installer into
 `~/.local/bin`, not from Nix:

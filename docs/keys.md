@@ -27,7 +27,7 @@ value, and placed by host or service, never by physical location.
 
 | Key | For | Made | Held | Rotate | If lost | If leaked |
 |---|---|---|---|---|---|---|
-| Admin key, `id_ed25519_pis`, per admin machine (`lib/ssh-keys.nix`) | Each host's user, in wheel, sudo behind the password; root on the recovery ISO and Pi installers | On its machine, with a passphrase | Its `~/.ssh` and agent, hidden from commands (`lib/claude-sandbox.nix`) | README, "SSH access" | Use the other machine's. With none: a Pi takes a new line from main that night; gate from its console, or a recovery USB built with the new key | Delete the line, deploy gate, rebuild the images |
+| Admin key, `id_ed25519_pis`, per admin machine (`lib/ssh-keys.nix`) | Each host's user, in wheel, sudo behind the password; root on the recovery ISO and Pi installers | On its machine, with a passphrase | Its `~/.ssh` and agent, hidden from commands (`lib/claude-sandbox.nix`) | README, "SSH access" | Use the other machine's. With none: a Pi takes a new line from main that night; gate from its console, or a recovery USB built with the new key | Delete the line and the machine's `admin = true` in `lib/net.nix`, deploy gate, rebuild the images |
 | Diag key, `id_ed25519_diag`, per admin machine (`lib/diag-keys.nix`) | fleet-ssh's `diag` login (`modules/diag-login.nix`) | On its machine, no passphrase: fleet-ssh reads the file, with no agent | Its `~/.ssh`, hidden from commands | README, "SSH access" | Make another, replace its line | Delete the line, deploy gate |
 | Deploy key, `id_ed25519_deploy` (`lib/deploy-keys.nix`) | The Pis' `deploy` forced command (`modules/deploy-agent.nix`) | On its machine | Its `~/.ssh` and agent, hidden from commands | README, "SSH access" | Daytime deploys stop; the nightly upgrade is unaffected | Delete the line |
 | Host key, `/etc/ssh/ssh_host_ed25519_key` | The host's SSH identity and its sops identity | sshd at first boot; forge's and vault's on a dev machine at install (laptop.md, step 1) | The host's `/etc/ssh`, root-only | Re-derive the recipient into `.sops.yaml`, `sops updatekeys` (README, "Secrets"). Copy it across a reinstall (pi-install.md) | The host cannot decrypt and locks every account at next activation (recovery.md). Recoverable while the age key is | A new host key and recipient, and new values in its sops file |
@@ -148,7 +148,8 @@ its key was in memory, so treat a suspended loss as read.
 1. gh's token, and any web session, in GitHub's settings. Claude Code's
    login, in its account.
 2. forge's lines in `lib/ssh-keys.nix`, `lib/deploy-keys.nix` and
-   `lib/wireguard-keys.nix`. Merge, deploy gate, rebuild any rescue image.
+   `lib/wireguard-keys.nix`, and its `admin = true` in `lib/net.nix`. Merge,
+   deploy gate, rebuild any rescue image.
 3. The Linear key, in Linear.
 4. The age key: forge held a copy. Rotate it, then every value, as "After a
    leak" says. The tables are the checklist.
