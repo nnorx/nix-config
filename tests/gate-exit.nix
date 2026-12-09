@@ -322,10 +322,10 @@ in
         };
         systemd.services.listen-53-udp = {
           wantedBy = [ "multi-user.target" ];
-          # Bound, so answers come from the address asked; it may not be up yet.
+          # Bound, so answers come from the address asked, once wan holds it.
+          after = [ "network-addresses-wan.service" ];
+          requires = [ "network-addresses-wan.service" ];
           script = "${pkgs.socat}/bin/socat UDP-RECVFROM:53,bind=${site},fork EXEC:${peer}";
-          serviceConfig.Restart = "on-failure";
-          serviceConfig.RestartSec = 1;
         };
         systemd.services.listen-53-tcp = {
           wantedBy = [ "multi-user.target" ];
