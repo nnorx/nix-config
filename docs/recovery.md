@@ -45,6 +45,17 @@ changes. It cannot help if the system does not boot far enough to start
 services, as when vault's Tang unlock breaks; its
 [drills](vault.md#unlocking) cover that.
 
+## An admin machine off its reservation
+
+On any address but its reservation, an admin machine loses SSH, fleet-ssh and
+fleet-deploy to the servers. Check the MAC it presents, then reconnect:
+
+```
+nmcli -g GENERAL.HWADDR device show <iface> | tr -d '\\' | tr A-F a-f | tr -d '\n' | secret-check gate mac-forge
+```
+
+Meanwhile `ssh -J gate <host>` still reaches them.
+
 ## Picking an older generation
 
 Every `nixos-rebuild` leaves a generation and systemd-boot lists the previous

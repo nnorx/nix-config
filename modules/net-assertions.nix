@@ -292,7 +292,7 @@ let
   # The admin machines are those with a key, and gate admits them from trusted
   # by address, so a key without a device there would hold SSH to the servers
   # from nowhere at home.
-  admins = builtins.attrNames (lib.filterAttrs (_: d: d.admin or false) devices);
+  admins = builtins.attrNames (lib.filterAttrs (_: d: (d.admin or false) == true) devices);
   keyHolders = builtins.attrNames (import ../lib/ssh-keys.nix);
   adminChecks = [
     {
@@ -301,10 +301,18 @@ let
         net.devices marks ${toString admins} as admin, but lib/ssh-keys.nix holds
         keys for ${toString keyHolders}. The admin machines are the key
         holders, and gate reaches SSH and the admin UIs on servers from
-        trusted only for those marked.
+        trusted only for those marked. Retiring a machine removes its key,
+        its net.devices entry and its mac-<name> in gate's secrets together.
       '';
     }
   ]
+  ++ lib.mapAttrsToList (name: d: {
+    assertion = builtins.isBool (d.admin or false);
+    message = ''
+      net.devices.${name}.admin is ${builtins.toJSON d.admin}, which must be
+      true or false. Leave it out for false.
+    '';
+  }) devices
   ++ map (name: {
     assertion = devices.${name}.segment == "trusted";
     message = ''
@@ -622,8 +630,8 @@ let
         }
         {
           assertion =
-            !(svc.admin or false)
-            || lib.any (d: (d.admin or false) && lib.elem d.segment segs) (builtins.attrValues devices);
+            (svc.admin or false) != true
+            || lib.any (d: (d.admin or false) == true && lib.elem d.segment segs) (builtins.attrValues devices);
           message = ''
             net.services.${name}.admin is set, but no device marked admin in
             net.devices is on ${builtins.toJSON segs}, so its proxy would refuse
