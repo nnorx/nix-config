@@ -143,7 +143,7 @@ in
   # has a `for` to restore, so it reads nothing back.
   services.vmalert.instances.logs = {
     enable = true;
-    rules = import ./log-alert-rules.nix;
+    rules = import ./log-alert-rules.nix { inherit net; };
     settings = {
       "datasource.url" = "http://127.0.0.1:${toString net.ports.victoriaLogs}";
       "notifier.url" = [ "http://${alertmanagerAddress}" ];
@@ -185,10 +185,11 @@ in
             repeat_interval = "5m";
           }
           {
-            # The host's own user logging in, which is mostly routine: one push
-            # for a session across hosts, and one an hour at most while
-            # logins go on. Each holds an hour (./log-alert-rules.nix), past
-            # either wait, so none has resolved before its push.
+            # The host's own user logging in from an admin machine, which is
+            # routine: one push for a session across hosts, and one an hour at
+            # most while logins go on. Each holds an hour
+            # (./log-alert-rules.nix), past either wait, so none has resolved
+            # before its push. From elsewhere it is critical, below.
             matchers = [ ''alertname="HostUserLogin"'' ];
             receiver = "info";
             group_wait = "15m";

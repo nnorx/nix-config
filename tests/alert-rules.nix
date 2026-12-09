@@ -38,7 +38,7 @@ let
   # The journals' rules, which vmalert-tool cannot run: tests/log-alerts.nix
   # raises each in VMs, and the dry run below parses their LogsQL.
   logRules = pkgs.writeText "log-alert-rules.json" (
-    builtins.toJSON (import ../modules/log-alert-rules.nix)
+    builtins.toJSON (import ../modules/log-alert-rules.nix { inherit net; })
   );
 
   # A series as vmalert-tool reads it: a selector and its values, one per
