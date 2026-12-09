@@ -72,7 +72,7 @@ modules/
   offbox-push.nix      Both pushes: newest backup, age-encrypted, to a private repo
   alerts.nix           Push notifications and heartbeats for the jobs above and upgrades
   metrics.nix          VictoriaMetrics and Grafana, scraping the fleet (core5 only)
-  blackbox.nix         Its probes: each resolver on port 53, and pings out of the house
+  blackbox.nix         Its probes: resolvers, pings out, and the services over HTTPS and in public DNS
   dashboards.nix       Its Grafana dashboards, Fleet, DNS, DHCP and Alerting, in reading order
   node-exporter.nix    Host metrics and host-status facts, on each scraped host
   firewall.nix         Default-deny. SSH scoped per interface, never globally

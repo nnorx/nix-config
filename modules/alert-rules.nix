@@ -198,6 +198,41 @@ in
           annotations.summary = "{{ $labels.instance }} blocked a lookup on {{ $labels.list }}. Its query log names the device.";
         }
         {
+          # The service, its proxy, or a certificate the probe cannot verify.
+          # `instance` is the service's host, so HostDown holds it back.
+          alert = "ServiceDown";
+          expr = ''max by (instance, service) (probe_success{job="probe-https"}) == 0'';
+          for = "5m";
+          labels.severity = "warning";
+          annotations.summary = "{{ $labels.service }} on {{ $labels.instance }} has failed its HTTPS probe for 5 minutes.";
+        }
+        {
+          # One certificate per host, which lego renews with 30 days left. The
+          # verified chain's expiry, so an old cross-sign that the chain to the
+          # system's roots does not need cannot fire it.
+          alert = "CertificateExpiring";
+          expr = ''min by (instance) (probe_ssl_last_chain_expiry_timestamp_seconds{job="probe-https"}) - time() < 14 * 86400'';
+          labels.severity = "warning";
+          annotations.summary = "The services' certificate on {{ $labels.instance }} expires in under 14 days.";
+        }
+        {
+          # Public DNS has a record for a name nothing here publishes, so the
+          # zone was changed by someone else. On answered probes alone: a
+          # timeout, a SERVFAIL or the way out being down reports no records,
+          # so it neither starts the alert nor ends it. Two answers from one
+          # resolver and type among the last four probes (21 minutes at the
+          # job's 5), so one stray answer stays quiet. Named for this host, as
+          # ScrapeDown's probe jobs are, rather than the resolver's address.
+          alert = "PublicNameAnswered";
+          expr = ''
+            label_replace(
+              max by (service) (count_gt_over_time(probe_dns_answer_rrs{job="probe-public-name"}[21m], 0)) >= 2,
+              "instance", "${hostname}", "", "")
+          '';
+          labels.severity = "critical";
+          annotations.summary = "Public DNS has a record for {{ $labels.service }}, which nothing here publishes.";
+        }
+        {
           alert = "ConntrackPressure";
           expr = ''
             max by (instance) (node_nf_conntrack_entries{instance="${router}"} / node_nf_conntrack_entries_limit{instance="${router}"}) > 0.8

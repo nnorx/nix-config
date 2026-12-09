@@ -86,9 +86,13 @@ let
               { name, config, ... }:
               {
                 options.content = lib.mkOption { type = lib.types.str; };
+                options.file = lib.mkOption {
+                  type = lib.types.path;
+                  default = pkgs.writeText name config.content;
+                };
                 options.path = lib.mkOption {
                   type = lib.types.str;
-                  default = toString (pkgs.writeText name config.content);
+                  default = toString config.file;
                 };
                 # Read by nothing here: the store copy is world-readable.
                 options.owner = lib.mkOption {
@@ -217,6 +221,7 @@ in
     # exporter. Its ping targets are the public resolvers, which no VM reaches.
     core5 = {
       imports = [
+        sopsStub
         (onServers collector.ip)
         ../modules/blackbox.nix
       ];
@@ -400,6 +405,17 @@ in
         core5.wait_until_succeeds("curl -sf --get http://${store}/api/v1/query --data-urlencode 'query=probe_success{job=\"probe-resolver\",instance=\"core4\"} == 1' | grep -q '\"core4\"'", timeout=60)
         # A failure looks like one: the public resolvers are out of reach here.
         core5.wait_until_succeeds("curl -sf --get http://${store}/api/v1/query --data-urlencode 'query=probe_success{job=\"probe-ping\"} == 0' | grep -q probe-ping", timeout=60)
+        # The services' probes, by host and service, and by public resolver,
+        # service and record type. Nothing here answers them, and no label
+        # carries the domain. The public names' first scrape falls anywhere in
+        # their 5 minutes.
+        for selector, timeout in (
+            ('probe_success{job="probe-https",instance="${net.services.photos.host}",service="photos"}', 60),
+            ('probe_dns_answer_rrs{job="probe-public-name",instance="${(builtins.head net.encryptedResolvers).ip}",service="music",type="AAAA"}', 360),
+        ):
+            core5.wait_until_succeeds(f"curl -sf --get http://${store}/api/v1/query --data-urlencode 'query={selector} == 0' | grep -q '\"service\"'", timeout=timeout)
+        labels = core5.succeed("curl -sf --get http://${store}/api/v1/series --data-urlencode 'match[]={job=~\"probe-https|probe-public-name\"}'")
+        assert "photos" in labels and "${domain}" not in labels, labels
         # The probes pass through AdGuard without being counted there.
         assert one(adguard(), "fleet_adguard_queries_total") <= before
         # Nor logged, where the queries before them are. AdGuard keeps recent
