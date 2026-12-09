@@ -199,9 +199,18 @@ only with it. The first account made on its page is the admin.
 | Database | Postgres on the SSD | As dumps, nightly at 02:00, in `/srv/photos/backups` |
 | Thumbnails, transcodes | `/var/lib/immich-derived` | No: regenerated |
 
-**Restoring**: `/srv/photos` back from a drive with Immich stopped, then in
-Immich, Administration, Maintenance, "Restore database backup" (on a new
-install, "Restore from backup"), then Job Queues, "Generate Thumbnails".
+**Restoring**: `/srv/photos` back from a drive with Immich stopped, then a
+dump, as root. Immich's "Restore database backup" fails here: only Postgres's
+superuser may create the `vector` and `vchord` extensions. A failed load
+changes nothing:
+
+```zsh
+systemctl stop immich-server
+zcat /srv/photos/backups/<dump>.sql.gz | sed "s/SELECT pg_catalog.set_config('search_path', '', false);/SELECT pg_catalog.set_config('search_path', 'public, pg_catalog', true);/" | sudo -u postgres psql -d immich --single-transaction -v ON_ERROR_STOP=1 -q -o /dev/null
+systemctl start immich-server
+```
+
+Then in Immich, Job Queues, "Generate Thumbnails".
 
 ## Music
 
