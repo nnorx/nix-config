@@ -1,5 +1,6 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, renameSync } from "node:fs";
-import { dirname } from "node:path";
+import { spawnSync } from "node:child_process";
+import { lstatSync, renameSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import type { Env } from "./env.ts";
 import { cmp, commonDir, git } from "./util.ts";
 
@@ -23,37 +24,35 @@ export function archive(result: string): void {
 /**
  * A file an agent wrote, read only as a regular file in a plain directory:
  * the dispatcher can read what the agent's sandbox hides, so it follows no
- * link the agent made. The open is checked as well as the path, so a file
- * swapped in after the lstat is refused too. undefined when there is none.
+ * link the agent made. undefined when there is none.
  */
-export function readAgentFile(path: string): { text: string } | { refused: string } | undefined {
-  const got = readAgentBytes(path);
+export function readAgentFile(readAt: string, path: string): { text: string } | { refused: string } | undefined {
+  const got = readAgentBytes(readAt, path);
   return got && "bytes" in got ? { text: got.bytes.toString("utf8") } : got;
 }
 
-/** readAgentFile's bytes, undecoded, for a reader that checks the encoding itself. */
-export function readAgentBytes(path: string): { bytes: Buffer } | { refused: string } | undefined {
+/**
+ * readAgentFile's bytes, undecoded, for a reader that checks the encoding
+ * itself. Read by night-shift-read-at (read-at.c), which looks the file up in
+ * the directory it opened, so the directory's path is resolved once. `before`
+ * is for tests, run before the helper starts.
+ */
+export function readAgentBytes(readAt: string, path: string, before?: () => void): { bytes: Buffer } | { refused: string } | undefined {
   const dir = dirname(path);
-  const d = lstatSync(dir, { throwIfNoEntry: false });
-  if (!d) return undefined;
-  if (!d.isDirectory()) return { refused: `\`${dir}\` is not a plain directory` };
-  const st = lstatSync(path, { throwIfNoEntry: false });
-  if (!st) return undefined;
-  const refused = { refused: `\`${path}\` is not a regular file` };
-  if (!st.isFile()) return refused;
-  let fd: number;
-  try {
-    // O_NONBLOCK: a FIFO swapped in would otherwise hold the open.
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch {
-    return refused;
-  }
-  try {
-    const f = fstatSync(fd);
-    if (!f.isFile() || f.dev !== st.dev || f.ino !== st.ino) return refused;
-    return { bytes: readFileSync(fd) };
-  } finally {
-    closeSync(fd);
+  before?.();
+  const r = spawnSync(readAt, [dir, basename(path)], { maxBuffer: 64 * 1024 * 1024 });
+  if (r.error) throw r.error;
+  switch (r.status) {
+    case 0:
+      return { bytes: r.stdout };
+    case 3:
+      return undefined;
+    case 4:
+      return { refused: `\`${dir}\` is not a plain directory` };
+    case 5:
+      return { refused: `\`${path}\` is not a regular file` };
+    default:
+      throw new Error(`night-shift-read-at ${dir} ${basename(path)}: ${r.stderr.toString().trim() || `exit ${r.status ?? r.signal}`}`);
   }
 }
 

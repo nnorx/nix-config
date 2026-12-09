@@ -9,6 +9,7 @@
 {
   lib,
   stdenv,
+  callPackage,
   writeShellApplication,
   bash,
   git,
@@ -33,6 +34,7 @@ let
       ./work-fields.graphql
     ];
   };
+  readAt = callPackage ./read-at.nix { };
 in
 writeShellApplication {
   name = "night-shift";
@@ -55,6 +57,7 @@ writeShellApplication {
   ++ extraRuntimeInputs;
   runtimeEnv = {
     NIGHT_SHIFT_TS = "${src}/src/main.ts";
+    NIGHT_SHIFT_READ_AT = "${readAt}/bin/night-shift-read-at";
   }
   // runtimeEnv;
   text = builtins.readFile ./night-shift.sh;

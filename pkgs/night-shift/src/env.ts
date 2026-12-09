@@ -25,6 +25,8 @@ export interface Env {
   powerDir: string;
   /** The dispatcher's own bash, for setup and the key command, whatever a config adds to PATH. */
   bash: string;
+  /** night-shift-read-at, by its store path, through which agents' files are read (repo.ts). */
+  readAt: string;
   keyFile?: string;
   keyCmd?: string;
   ntfyFile?: string;
@@ -42,6 +44,12 @@ export const [QUEUED, RUNNING, READY, NEEDS] = STATES;
 export const HANDS_ON = "Hands on";
 
 const set = (name: string): string | undefined => process.env[name] || undefined;
+
+function readAt(): string {
+  const p = set("NIGHT_SHIFT_READ_AT") ?? die("NIGHT_SHIFT_READ_AT is not set");
+  if (!p.startsWith("/")) die(`NIGHT_SHIFT_READ_AT is an absolute path, not '${p}'`);
+  return p;
+}
 
 export function loadEnv(): Env {
   const mode = set("NIGHT_SHIFT_MODE") ?? "forge";
@@ -73,6 +81,7 @@ export function loadEnv(): Env {
     hide: set("NIGHT_SHIFT_HIDE") ?? "",
     powerDir: set("NIGHT_SHIFT_POWER") ?? "/sys/class/power_supply",
     bash: set("NIGHT_SHIFT_BASH") ?? "bash",
+    readAt: readAt(),
     keyFile: set("NIGHT_SHIFT_KEY_FILE"),
     keyCmd: set("NIGHT_SHIFT_KEY_CMD"),
     ntfyFile: set("NIGHT_SHIFT_NTFY_FILE"),
