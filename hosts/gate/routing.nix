@@ -172,6 +172,15 @@ let
     )
   );
 
+  # SSH and the admin UIs on servers, which trusted reaches only from the
+  # admin machines' reservations. lib/net.nix says which those are.
+  adminSources = map (d: d.ip) (
+    builtins.attrValues (
+      lib.filterAttrs (_: d: (d.admin or false) && d.segment == "trusted") net.devices
+    )
+  );
+  adminPorts = nftSet (map toString ([ 22 ] ++ map (p: net.ports.${p}) net.adminPorts));
+
   json = pkgs.formats.json { };
   keaConf = config.sops.templates."kea-dhcp4.conf";
 
@@ -361,6 +370,10 @@ in
         ip saddr @iot-trial counter name "iot-trial-dropped" drop comment "on trial without the internet"
       }
 
+      counter trusted-admin-dropped {
+        comment "trusted connections to ssh or an admin ui on servers, not from an admin machine, dropped"
+      }
+
       counter servers-wan-dropped {
         comment "attempts out from servers, not by the fleet's hosts, dropped"
       }
@@ -426,6 +439,10 @@ in
         ''}
         iifname "${tagged "iot"}" oifname ${outward} jump iot-egress comment "iot's way out, counted, and refused for iot-trial"
         iifname "${trunk}" oifname ${outward} jump servers-egress comment "servers' way out, for the fleet's hosts only"
+        ${lib.optionalString (adminSources != [ ]) ''
+          iifname "${trustedBr}" oifname "${trunk}" ip saddr ${nftSet adminSources} tcp dport ${adminPorts} accept comment "the admin machines reach ssh and the admin uis"
+        ''}
+        iifname "${trustedBr}" oifname "${trunk}" tcp dport ${adminPorts} counter name "trusted-admin-dropped" drop comment "the rest of trusted does not"
         iifname "${trustedBr}" oifname "${trunk}" accept comment "trusted reaches servers"
         ${lib.optionalString (resolveOnlyIfaces != [ ]) ''
           iifname ${nftSet (quoted resolveOnlyIfaces)} oifname "${trunk}" meta l4proto { tcp, udp } th dport 53 accept comment "resolve via the Pis, nothing else"

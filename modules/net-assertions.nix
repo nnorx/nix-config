@@ -289,6 +289,37 @@ let
     '';
   }) net.goveeLights;
 
+  # The admin machines are those with a key, and gate admits them from trusted
+  # by address, so a key without a device there would hold SSH to the servers
+  # from nowhere at home.
+  admins = builtins.attrNames (lib.filterAttrs (_: d: d.admin or false) devices);
+  keyHolders = builtins.attrNames (import ../lib/ssh-keys.nix);
+  adminChecks = [
+    {
+      assertion = admins == keyHolders;
+      message = ''
+        net.devices marks ${toString admins} as admin, but lib/ssh-keys.nix holds
+        keys for ${toString keyHolders}. The admin machines are the key
+        holders, and gate reaches SSH and the admin UIs on servers from
+        trusted only for those marked.
+      '';
+    }
+  ]
+  ++ map (name: {
+    assertion = devices.${name}.segment == "trusted";
+    message = ''
+      net.devices.${name} is marked admin but is on ${devices.${name}.segment}.
+      gate admits admin machines from trusted alone.
+    '';
+  }) admins
+  ++ map (port: {
+    assertion = net.ports ? ${port};
+    message = ''
+      net.adminPorts names "${port}", which is not in net.ports, so gate
+      cannot render a rule for it.
+    '';
+  }) net.adminPorts;
+
   # core5 builds its scrape targets from these addresses, and each target opens
   # its exporter's port to the collector's address alone, so a name without one
   # fails as a bare "attribute 'ip' missing" trace that names neither this list
@@ -475,6 +506,7 @@ let
   serviceOptionalKeys = [
     "upstream"
     "grantable"
+    "admin"
   ];
 
   # The segments that reach a host without a gate rule of their own: its own,
@@ -588,6 +620,23 @@ let
             true or false. Leave it out for true.
           '';
         }
+        {
+          assertion =
+            !(svc.admin or false)
+            || lib.any (d: (d.admin or false) && lib.elem d.segment segs) (builtins.attrValues devices);
+          message = ''
+            net.services.${name}.admin is set, but no device marked admin in
+            net.devices is on ${builtins.toJSON segs}, so its proxy would refuse
+            everyone. Mark the admin machines, or leave `admin` out.
+          '';
+        }
+        {
+          assertion = builtins.isBool (svc.admin or false);
+          message = ''
+            net.services.${name}.admin is ${builtins.toJSON svc.admin}, which must be
+            true or false. Leave it out for false.
+          '';
+        }
       ]
     ) net.services
   );
@@ -616,6 +665,7 @@ in
     ++ grantChecks
     ++ deviceChecks
     ++ goveeChecks
+    ++ adminChecks
     ++ metricsChecks
     ++ rootZoneChecks
     ++ exitChecks

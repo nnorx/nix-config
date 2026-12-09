@@ -8,7 +8,8 @@
 # with lego swapped out, so its copy and reload run as they would on vault:
 # Caddy starts, a trusted source reaches Immich, uploads and opens its
 # websocket through it, the collector reaches its probe alone, another source
-# on servers gets a 403, and a renewed certificate is served after a reload.
+# on servers gets a 403, an `admin` site answers the admin machines alone, and
+# a renewed certificate is served after a reload.
 # A failed reload fails the unit and is tried again, a symlink to a root-only
 # file goes no further than lego's user could read, and a 502 logs no client.
 { net }:
@@ -19,6 +20,29 @@ let
   trusted = net.segments.trusted.pool.first;
   collector = net.hosts.${net.metricsCollector}.ip;
   other = net.hosts.core4.ip;
+  admin =
+    (builtins.head (
+      builtins.filter (d: d.admin or false && d.segment == "trusted") (builtins.attrValues net.devices)
+    )).ip;
+
+  # A second site, `admin`, in front of a stand-in UI.
+  console = "console.${domain}";
+  consolePort = 8099;
+  testNet = net // {
+    ports = net.ports // {
+      console = consolePort;
+    };
+    services = net.services // {
+      console = {
+        host = "vault";
+        port = "console";
+        segments = [ "trusted" ];
+        probe = "/";
+        backup = null;
+        admin = true;
+      };
+    };
+  };
   state = "/var/lib/services-certificate";
   issued = "${state}/certificates";
   live = "/var/lib/caddy-certificate/live";
@@ -63,7 +87,7 @@ in
   name = "vault-proxy";
 
   node.specialArgs = {
-    inherit net;
+    net = testNet;
     hostname = "vault";
   };
 
@@ -138,6 +162,11 @@ in
           };
         };
 
+        systemd.services.console = {
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server ${toString consolePort} --bind 127.0.0.1 --directory ${pkgs.writeTextDir "index.html" "console"}";
+        };
+
         services.immich.machine-learning.enable = false;
         virtualisation = {
           cores = 2;
@@ -162,11 +191,15 @@ in
             trusted
             collector
             other
+            admin
           ]
           [ ]
         )
       ];
-      networking.hosts.${vault.ip} = [ name ];
+      networking.hosts.${vault.ip} = [
+        name
+        console
+      ];
       environment.systemPackages = [ pkgs.openssl ];
       security.pki.certificateFiles = [ "${standIn pkgs}/ca.pem" ];
     };
@@ -246,6 +279,14 @@ in
         assert get("${collector}", "/api/server/ping", "-X POST -o /dev/null -w '%{http_code}'") == "403"
         assert status("${other}", "/api/server/ping") == "403"
         assert status("${other}", "/") == "403"
+
+    with subtest("an admin site serves the admin machines alone"):
+        vault.wait_for_open_port(${toString consolePort}, "localhost")
+        site = "https://${console}/"
+        assert client.succeed("curl -sf --interface ${admin} " + site) == "console"
+        for source in ("${trusted}", "${other}"):
+            code = client.succeed(f"curl -s --interface {source} -o /dev/null -w '%{{http_code}}' " + site)
+            assert code == "403", (source, code)
 
     with subtest("a large upload and a websocket pass through"):
         api = "/api"

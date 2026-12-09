@@ -70,9 +70,18 @@ let
     '';
   };
 
-  # The entry's segments, and the collector's GET of its probe alone. Anyone
-  # else the firewall lets through gets a 403 before the request reaches the
-  # service.
+  # The entry's segments, or an `admin` entry's admin devices on them.
+  allowed =
+    s:
+    if s.admin or false then
+      map (d: d.ip) (
+        lib.filter (d: (d.admin or false) && lib.elem d.segment s.segments) (lib.attrValues net.devices)
+      )
+    else
+      map (seg: net.segments.${seg}.subnet) s.segments;
+
+  # Those, and the collector's GET of its probe alone. Anyone else the
+  # firewall lets through gets a 403 before the request reaches the service.
   site = name: s: {
     name = "https://${name}.{$SERVICES_DOMAIN}";
     # No access log, which NixOS writes per site by default: a record of
@@ -80,7 +89,7 @@ let
     value.logFormat = null;
     value.extraConfig = ''
       tls ${live}/cert.pem ${live}/key.pem
-      @allowed remote_ip ${toString (map (seg: net.segments.${seg}.subnet) s.segments)}
+      @allowed remote_ip ${toString (allowed s)}
       @probe {
         remote_ip ${collector}
         method GET

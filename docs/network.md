@@ -46,7 +46,7 @@ holds `.1` in each. Below `.100` is reserved for statics and reservations,
 
 | VLAN | Segment | Subnet | Holds | Policy |
 |---|---|---|---|---|
-| 10 | trusted | 192.168.10.0/24 | Laptops, phones, the wired workstation | Full access. Port 53 redirected |
+| 10 | trusted | 192.168.10.0/24 | Laptops, phones, the wired workstation | Full access. Servers' admin ports from admin machines alone. Port 53 redirected |
 | 20 | servers | 192.168.20.0/24 | core4, core5, lifeline, vault, switch, AP | Reachable from trusted. **No DHCP pool**: static. Not redirected |
 | 30 | iot | 192.168.30.0/24 | Cameras, plugs, TVs, the Govee lamps | Internet, plus port 53 to the Pis. Govee's LAN API with Home Assistant, per [`hosts/gate/govee.nix`](../hosts/gate/govee.nix). Port 53 redirected |
 | 40 | guest | 192.168.40.0/24 | Visitors | Internet only, public resolvers. Not redirected |
@@ -56,8 +56,7 @@ holds `.1` in each. Below `.100` is reserved for statics and reservations,
 
 "Port 53 redirected" means plaintext DNS aimed anywhere else is rewritten to
 the fleet's resolvers ([DNS](#dns)). Everything not in the policy column is
-refused by the default-drop forward chain, so `guest` is isolated by not
-appearing in the ruleset at all.
+refused by the default-drop forward chain, which alone isolates `guest`.
 
 "Internet" is the nat module's accept out `wan`. iot's passes the trial set
 in [privacy.md](privacy.md#internet-for-iot) first.
