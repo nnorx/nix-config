@@ -210,7 +210,7 @@ MAC. So a device has two halves:
 | Half | What | Where |
 |---|---|---|
 | What a rule reads | A role name, a segment, an address | `devices` in `lib/net.nix` |
-| What binds the address to hardware | The MAC | `mac-<name>` in gate's sops file, read by Kea alone |
+| What binds the address to hardware | The MAC | `mac-<name>` in gate's sops file, read on gate alone |
 
 A role name says what a rule needs and no more: no model, no room. `govee-1` is
 fine, since `hosts/gate/govee.nix` already says the house has Govee lights. A

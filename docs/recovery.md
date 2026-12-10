@@ -47,14 +47,14 @@ services, as when vault's Tang unlock breaks; its
 
 ## An admin machine off its reservation
 
-On any address but its reservation, an admin machine loses SSH, fleet-ssh and
-fleet-deploy to the servers. Check the MAC it presents, then reconnect:
+Off its reservation, an admin machine loses SSH, fleet-ssh and fleet-deploy to
+the servers; at it from another MAC, all forwarding. Check its MAC:
 
 ```
 nmcli -g GENERAL.HWADDR device show <iface> | tr -d '\\' | tr A-F a-f | tr -d '\n' | secret-check gate mac-forge
 ```
 
-Meanwhile `ssh -J gate <host>` still reaches them.
+`ssh -J gate <host>` still reaches them.
 
 ## Picking an older generation
 
