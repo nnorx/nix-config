@@ -196,6 +196,8 @@ revision, root device, last upgrade and failed units.
 | `BackupStale` | No offsite drive run in 35 days, or one drive in 70 | warning | Plug in the drive that is due (vault.md, "Offsite drives") |
 | `OffsiteDriveFilling` | An offsite drive over 80% full | warning | A bigger pair, or a shorter `--keep-last` |
 | `ImmichDumpStale` | Immich has dumped no database in 2 days | warning | `journalctl -u immich-server` on vault, and `/srv/photos/backups` |
+| `NavidromeBackupStale` | Navidrome has made no backup in 2 days | warning | `journalctl -u navidrome` on vault, and `/srv/music/.navidrome` |
+| `SnapshotStale` | A subvolume has no snapshot from the last 2 days | warning | `journalctl -u btrbk` on vault, and `ls /srv/snapshots` |
 | `SudoFailed` | sudo refused a password in 15 minutes | critical | Its `sudo` lines, as in Logs |
 | `Fail2banBan` | fail2ban banned an address in 15 minutes | warning | Its `fail2ban` lines |
 | `HostUserLogin` | An SSH login as the host's user from an admin machine in the hour | info | Its `sshd-session` lines |

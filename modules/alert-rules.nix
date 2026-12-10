@@ -652,6 +652,19 @@ in
           labels.severity = "warning";
           annotations.summary = "Immich on {{ $labels.instance }} has dumped no database in 2 days.";
         }
+        {
+          alert = "NavidromeBackupStale";
+          expr = "time() - max by (instance) (fleet_navidrome_backup_last_timestamp_seconds) > 2 * 86400";
+          labels.severity = "warning";
+          annotations.summary = "Navidrome on {{ $labels.instance }} has made no backup in 2 days.";
+        }
+        {
+          # Written only while the array is mounted: ArrayStateStale and ArrayDegraded cover it unmounted.
+          alert = "SnapshotStale";
+          expr = "time() - max by (instance, subvolume) (fleet_array_snapshot_last_timestamp_seconds) > 2 * 86400";
+          labels.severity = "warning";
+          annotations.summary = "The array on {{ $labels.instance }} has no snapshot of {{ $labels.subvolume }} from the last 2 days.";
+        }
       ];
     }
   ];

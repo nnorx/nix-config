@@ -53,6 +53,7 @@ let
       gnused
       gawk
       coreutils
+      findutils
     ];
     text = ''
       mounted=0
@@ -81,6 +82,15 @@ let
           echo '# TYPE fleet_array_device_errors gauge'
           { btrfs device stats ${top} || true; } |
             sed -En 's#^\[/dev/mapper/(${lib.concatStringsSep "|" members})\]\.([a-z_]+)_errs +([0-9]+)$#fleet_array_device_errors{device="\1",kind="\2"} \3#p'
+          # Read from btrbk's names, as offsite.nix does; none reads 0.
+          echo '# HELP fleet_array_snapshot_last_timestamp_seconds When btrbk last snapshotted each subvolume.'
+          echo '# TYPE fleet_array_snapshot_last_timestamp_seconds gauge'
+          for s in ${toString snapshotted}; do
+            snap=$(find ${top}/snapshots -mindepth 1 -maxdepth 1 -name "$s.*" 2>/dev/null | sort | tail -n 1 || true)
+            stamp=''${snap##*.}
+            taken=$(date -d "''${stamp:0:8} ''${stamp:9:2}:''${stamp:11:2}" +%s 2>/dev/null || echo 0)
+            echo "fleet_array_snapshot_last_timestamp_seconds{subvolume=\"$s\"} $taken"
+          done
         fi
         # A line per device scrubbed. The scrub has ended once each has
         # finished, and completed unless one was canceled, as an I/O error

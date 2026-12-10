@@ -15,6 +15,7 @@
 #   hosts/gate/trusted-clients.nix  devices new to trusted, from Kea's leases
 #   hosts/vault/offsite.nix    the offsite drives' last backups
 #   hosts/vault/immich.nix     Immich's last database dump
+#   hosts/vault/navidrome.nix  Navidrome's last backup
 #
 # Each merges this into its serviceConfig with `//` and keeps its own settings,
 # and its reasons for them, beside it. Plain data rather than a module, so a

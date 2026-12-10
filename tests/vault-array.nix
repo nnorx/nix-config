@@ -130,6 +130,12 @@ in
             vault.succeed(f"btrfs -q subvolume snapshot -r /srv/music /srv/snapshots/music.{t}")
         today = vault.succeed("date +%Y%m%d").strip()
         vault.succeed("systemctl start btrbk.service")
+        s = state()
+        now = int(vault.succeed("date +%s"))
+        for name in ("photos", "drive", "music", "phones"):
+            line = f'fleet_array_snapshot_last_timestamp_seconds{{subvolume="{name}"}} '
+            taken = [int(l.removeprefix(line)) for l in s.splitlines() if l.startswith(line)]
+            assert len(taken) == 1 and abs(now - taken[0]) < 600, s
         for name in ("photos", "drive", "music", "phones"):
             vault.succeed(
                 f"for s in /srv/snapshots/{name}.{today}T*; do btrfs property get -ts $s ro | grep -qx ro=true || exit 1; done"
