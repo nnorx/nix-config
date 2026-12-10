@@ -290,10 +290,9 @@
   # The UIs that administer something, as names in `ports`, which from trusted
   # only the admin `devices` reach on servers, as with SSH. The rest of trusted
   # keeps everything else there, Home Assistant and DNS among it. A UI behind a
-  # host's proxy is an `admin` entry in `services` instead.
-  adminPorts = [
-    "adguardWeb"
-  ];
+  # host's proxy is an `admin` entry in `services` instead, so this holds only
+  # one that cannot sit behind a proxy.
+  adminPorts = [ ];
 
   # The tunnel MTU, on gate and every peer. Over a mobile hotspot,
   # don't-fragment pings found 1376 the largest inner packet to survive (1436
@@ -410,11 +409,11 @@
   ];
 
   # Ports forming contracts between hosts, so they cannot live in one module:
-  # each resolver's AdGuard dials its own unbound; each opens adguardWeb.
+  # each resolver's AdGuard dials its own unbound.
   ports = {
     unbound = 5335;
 
-    adguardWeb = 3000;
+    adguardWeb = 3000; # on each resolver's loopback behind its proxy
 
     # UniFi controller, in containers on core5, which the switch and AP reach.
     unifiUi = 8443; # HTTPS admin UI, on core5's loopback behind its proxy
@@ -526,6 +525,24 @@
       upstream = "https";
       probe = "/status";
       backup = "unifi-backup";
+    };
+    # One per resolver, so each UI depends on its own host alone.
+    adguard-core4 = {
+      host = "core4";
+      port = "adguardWeb";
+      segments = [ "trusted" ];
+      admin = true;
+      probe = "/login.html";
+      # Configured from this repo; its state is statistics and the query log.
+      backup = null;
+    };
+    adguard-lifeline = {
+      host = "lifeline";
+      port = "adguardWeb";
+      segments = [ "trusted" ];
+      admin = true;
+      probe = "/login.html";
+      backup = null;
     };
   };
 }

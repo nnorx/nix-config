@@ -14,6 +14,11 @@
 # what makes SERVFAIL countable here. The blocklists cannot be fetched, so a
 # user rule and two local lists stand in for them. Another host on servers answers
 # as the fallback, so AdGuard has one to turn to when Unbound is stopped.
+#
+# AdGuard's UI is behind the resolver's proxy, with a stand-in certificate,
+# which lego's copy places as it would on core4: an admin machine logs in
+# through it, another trusted source gets a 403, and core5's probe passes.
+# tests/vault-proxy.nix covers the rest of the proxy.
 { net }:
 let
   seg = net.segments;
@@ -67,6 +72,26 @@ let
       builtins.attrNames net.services
     )
   );
+
+  # The UI's site, an admin machine and another trusted source, both on the
+  # `other` host below, and a root and a leaf for *.<domain>.
+  ui = "adguard-core4.${domain}";
+  admin =
+    (builtins.head (
+      builtins.filter (d: d.admin or false && d.segment == "trusted") (builtins.attrValues net.devices)
+    )).ip;
+  trusted = seg.trusted.pool.first;
+  standIn =
+    pkgs:
+    pkgs.runCommand "stand-in-certificate" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+      mkdir $out && cd $out
+      ec="-newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes"
+      openssl req -x509 $ec -keyout ca.key -out ca.pem -subj /CN=stand-in -days 3650 \
+        -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign
+      printf 'subjectAltName=DNS:*.${domain}\nextendedKeyUsage=serverAuth\n' >ext
+      openssl req $ec -keyout leaf.key -out leaf.csr -subj '/CN=*.${domain}'
+      openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -days 3650 -extfile ext -out leaf.crt
+    '';
 
   # sops-nix, as far as modules/adguardhome.nix and modules/unbound.nix use it:
   # secrets declared, and templates written with each placeholder replaced.
@@ -153,9 +178,25 @@ in
           # below.
           (import ../modules/adguardhome.nix { adminUser = "core4"; })
           (import ../modules/unbound.nix { })
+          ../modules/proxy.nix
           ../modules/node-exporter.nix
           ../modules/kernel-hardening.nix
+          {
+            options.fleetAlerts = lib.mkOption {
+              type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+              default = { };
+            };
+          }
         ];
+
+        # No VM reaches the CA, so lego's run is a stand-in, and the test
+        # places its files.
+        sops.secrets.services-dns-token.path = toString (pkgs.writeText "token" "stand-in");
+        systemd.services.services-certificate = {
+          wantedBy = lib.mkForce [ ];
+          serviceConfig.ExecStart = lib.mkForce "${pkgs.coreutils}/bin/true";
+        };
+        environment.etc.stand-in.source = standIn pkgs;
 
         virtualisation.interfaces.end0.vlan = wire;
         environment.systemPackages = [
@@ -171,10 +212,19 @@ in
                 inherit (seg.servers) prefixLength;
               }
             ];
-            ipv4.routes = map (name: {
-              address = clientIp name;
-              prefixLength = 32;
-            }) unlogged;
+            ipv4.routes =
+              map
+                (address: {
+                  inherit address;
+                  prefixLength = 32;
+                })
+                (
+                  map clientIp unlogged
+                  ++ [
+                    admin
+                    trusted
+                  ]
+                );
           };
           # As hosts/common/resolver.nix opens it.
           firewall.interfaces.end0 = {
@@ -219,24 +269,38 @@ in
     # The collector's probes, with a store of its own scraping them every 5
     # seconds, so the scrape jobs and their labels are tested as well as the
     # exporter. Its ping targets are the public resolvers, which no VM reaches.
-    core5 = {
-      imports = [
-        sopsStub
-        (onServers collector.ip)
-        ../modules/blackbox.nix
-      ];
-      services.victoriametrics = {
-        enable = true;
-        listenAddress = store;
-        prometheusConfig.global.scrape_interval = "5s";
+    core5 =
+      { pkgs, ... }:
+      {
+        imports = [
+          sopsStub
+          (onServers collector.ip)
+          ../modules/blackbox.nix
+        ];
+        security.pki.certificateFiles = [ "${standIn pkgs}/ca.pem" ];
+        services.victoriametrics = {
+          enable = true;
+          listenAddress = store;
+          prometheusConfig.global.scrape_interval = "5s";
+        };
       };
-    };
 
     # Another host on servers, as the switch or the AP is, refused by the
     # exporters. It answers DNS as the resolver's fallback, with one address
-    # for every name.
+    # for every name. It also holds an admin machine's address on trusted, and
+    # another trusted device's, where gate would route between them.
     other = {
       imports = [ (onServers fallback.ip) ];
+      networking.interfaces.end0.ipv4.addresses =
+        map
+          (address: {
+            inherit address;
+            inherit (seg.trusted) prefixLength;
+          })
+          [
+            admin
+            trusted
+          ];
       services.dnsmasq = {
         enable = true;
         resolveLocalQueries = false;
@@ -430,6 +494,34 @@ in
             assert answer == ip, f"{name}.${domain}: {answer!r}"
         for query in ("unknown.${domain}", "_acme-challenge.${domain} TXT"):
             core5.succeed(f"dig +time=5 +tries=1 @${resolver.ip} {query} | grep -q 'status: NXDOMAIN'")
+
+    with subtest("AdGuard's UI: on loopback alone, and through the proxy to an admin machine"):
+        for line in resolver.succeed("ss -Htln 'sport = :${toString net.ports.adguardWeb}'").strip().split("\n"):
+            assert "127.0.0.1:" in line, line
+        other.fail("curl -s --connect-timeout 3 http://${resolver.ip}:${toString net.ports.adguardWeb}/")
+        # lego's files, as it leaves them, then the unit's copy and reload.
+        state = "/var/lib/services-certificate"
+        owner = "-o services-certificate -g services-certificate"
+        resolver.succeed(
+            f"install -d -m 0700 {owner} {state} {state}/certificates",
+            f"install -m 0600 {owner} /etc/stand-in/leaf.crt {state}/certificates/services.crt",
+            f"install -m 0600 {owner} /etc/stand-in/leaf.key {state}/certificates/services.key",
+            "systemctl start services-certificate.service",
+        )
+        resolver.wait_for_unit("caddy.service")
+        resolver.wait_for_open_port(443, "${resolver.ip}")
+        site = "https://${ui}"
+        def curl(source, *args):
+            return other.succeed(f"curl -s -k --resolve ${ui}:443:${resolver.ip} --interface {source} {' '.join(args)}")
+        login = '{"name": "metrics", "password": "${password}"}'
+        code = curl("${admin}", "-c /tmp/jar -o /dev/null -w '%{http_code}'", f"--json '{login}'", f"{site}/control/login")
+        assert code == "200", code
+        assert '"version"' in curl("${admin}", "-f -b /tmp/jar", f"{site}/control/status")
+        for source in ("${trusted}", "${fallback.ip}"):
+            code = curl(source, "-o /dev/null -w '%{http_code}'", f"{site}/login.html")
+            assert code == "403", (source, code)
+        # core5's probe, which checks the certificate against its CAs.
+        assert probe("https-adguard-core4", "https://${resolver.ip}/login.html") == 1
 
     with subtest("AdGuard down is fleet_adguard_up 0, with no counters"):
         resolver.succeed("systemctl stop adguardhome.service")

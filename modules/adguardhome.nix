@@ -47,9 +47,9 @@ let
 
   # A login of its own, so the admin's password reaches no service. It is a
   # full admin login all the same: AdGuard has no read-only role, and the login
-  # works wherever AdGuard's UI is reachable, which is each resolver's LAN
-  # interface and, over the tunnel, peers granted `adguard` in
-  # hosts/gate/wireguard.nix. The timer uses it over loopback alone, its
+  # works wherever AdGuard's UI is reachable, which is the resolver's proxy,
+  # from the sources its `net.services` entry allows. The timer uses it over
+  # loopback alone, its
   # password reaches the unit as a systemd credential, and mutableSettings
   # puts back anything changed through it at AdGuard's next start. Its password
   # and hash are a pair in sops, made together (docs/observability.md).
@@ -380,7 +380,8 @@ in
     openFirewall = false; # Managed per-interface in host config
 
     settings = {
-      http.address = "0.0.0.0:${toString net.ports.adguardWeb}";
+      # Reached through the host's proxy (modules/proxy.nix).
+      http.address = "127.0.0.1:${toString net.ports.adguardWeb}";
       users = [
         {
           name = adminUser;

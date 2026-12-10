@@ -119,10 +119,10 @@ The corollary is that **port profiles must leave the native network alone**;
 
 ## DNS
 
-core4 and lifeline are each self-contained and share no state, so either can
-serve the house alone. AdGuard Home filters on `:53` and forwards to that same
+core4 and lifeline share no state, so either can serve the house alone.
+AdGuard Home filters on `:53` and forwards to that same
 host's Unbound on `127.0.0.1:5335`, which recurses from the root servers with
-DNSSEC validation. Neither depends on the other.
+DNSSEC validation. AdGuard's UI is `adguard-<host>` (below).
 
 Kea hands clients **both Pi addresses directly** rather than gate proxying to
 them, so each query reaches AdGuard from its client's own address, which
