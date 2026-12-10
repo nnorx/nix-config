@@ -1,19 +1,24 @@
 # The security alerts in modules/log-alert-rules.nix, end to end in VMs: core4
 # writes each event's journal line itself, a refused sudo password, a fail2ban
-# ban and an SSH login as its own user, its upload carries the line to
+# ban and SSH logins as its own user, its upload carries the line to
 # VictoriaLogs on core5, and vmalert-logs raises the alert in Alertmanager,
-# routed to the receiver of its priority. A login as diag raises nothing, nor
-# does fail2ban restoring a ban at start, and no label or annotation carries an
-# address. JournalSilent's query names core4 while its upload is stopped, and
-# no host while both upload.
+# routed to the receiver of its priority. A login from an admin machine, on
+# trusted or the tunnel, is HostUserLogin and waits its batch; one from
+# elsewhere is HostUserLoginUnknownSource and pushes at once. A login as diag
+# raises nothing, nor does fail2ban restoring a ban at start. A line under a
+# name the fleet lacks is JournalUnknownHost alone, and nothing pushed carries
+# that name or an address. JournalSilent's query names core4 while its upload
+# is stopped, and no host while both upload.
 #
 # `nix build .#checks.x86_64-linux.log-alerts`. It needs KVM, which forge's
 # daemon has; CI's vm-tests job runs it on pull requests.
 #
 # core4 takes modules/ssh.nix, modules/diag-login.nix and modules/fail2ban.nix
 # as every server does, with nixpkgs' stand-in keys. Alertmanager is the real
-# one and is asked through its API; tests/alerting.nix follows a push out of
-# the house. sops-nix is a stand-in, as there.
+# one, asked through its API, and pushes to a stub on core5 that writes down
+# each request; tests/alerting.nix follows a push out of the house. sops-nix is
+# a stand-in, as there. core5 also holds the login sources' addresses, which
+# core4 reaches on its link.
 { net, unstable }:
 let
   collector = net.metricsCollector;
@@ -21,13 +26,33 @@ let
   core4Ip = net.hosts.core4.ip;
   store = "http://127.0.0.1:${toString net.ports.victoriaLogs}";
   alertmanager = "http://127.0.0.1:${toString net.ports.alertmanager}";
+  pushLog = "/var/lib/ntfy-stub/requests.jsonl";
+
+  # forge's addresses, at home and away, and another device's on trusted.
+  adminIp = net.devices.forge.ip;
+  adminVpnIp = net.segments.vpn.peers.forge;
+  otherIp = net.segments.trusted.pool.first;
+  sources =
+    map
+      (address: {
+        inherit address;
+        prefixLength = 32;
+      })
+      [
+        adminIp
+        adminVpnIp
+        otherIp
+      ];
+
+  # A name no host has.
+  stranger = "stranger";
 
   # Each rule's query, to run against the store directly.
   exprs = builtins.listToAttrs (
     map (r: {
       name = r.alert;
       value = r.expr;
-    }) (builtins.concatMap (g: g.rules) (import ../modules/log-alert-rules.nix).groups)
+    }) (builtins.concatMap (g: g.rules) (import ../modules/log-alert-rules.nix { inherit net; }).groups)
   );
 
   # JournalSilent's query over a minute, as 30 is too long to wait here.
@@ -66,7 +91,7 @@ let
         };
       };
       config.sops.placeholder = {
-        ntfy-url = "https://ntfy.sh/test-topic";
+        ntfy-url = "http://127.0.0.1/test-topic";
         healthchecks-ping-key = "test-ping-key";
       };
     };
@@ -104,6 +129,34 @@ in
           ../modules/logs.nix
           ../modules/journal-upload.nix
         ];
+        networking.interfaces.end0.ipv4.addresses = sources;
+
+        # ntfy.sh, as a stub that writes down each push.
+        systemd.services.ntfy-stub = {
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig = {
+            StateDirectory = "ntfy-stub";
+            ExecStart = pkgs.writeScript "ntfy-stub" ''
+              #!${pkgs.python3.interpreter}
+              import json
+              from http.server import BaseHTTPRequestHandler, HTTPServer
+              from urllib.parse import parse_qs, urlsplit
+
+
+              class Handler(BaseHTTPRequestHandler):
+                  def do_POST(self):
+                      body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                      record = {"query": parse_qs(urlsplit(self.path).query), "body": json.loads(body)}
+                      with open("${pushLog}", "a") as log:
+                          log.write(json.dumps(record) + "\n")
+                      self.send_response(200)
+                      self.end_headers()
+
+
+              HTTPServer(("127.0.0.1", 80), Handler).serve_forever()
+            '';
+          };
+        };
 
         services.victoriametrics = {
           enable = true;
@@ -148,6 +201,7 @@ in
         ];
         # modules/firewall.nix's, for this one interface.
         networking.firewall.interfaces.end0.allowedTCPPorts = [ 22 ];
+        networking.interfaces.end0.ipv4.routes = sources;
 
         # As on the servers (modules/baseline.nix, hosts/common), with a
         # stand-in password.
@@ -197,7 +251,7 @@ in
         out = curl("-G", "${alertmanager}/api/v2/alerts", "--data-urlencode", f'filter=alertname="{name}"')
         return json.loads(out)
 
-    def wait_alert(name, severity, receiver, summary):
+    def wait_alert(name, severity, receiver, summary, instance="core4"):
         collector.wait_until_succeeds(
             f"curl -sfG ${alertmanager}/api/v2/alerts --data-urlencode 'filter=alertname=\"{name}\"' | grep -q {name}",
             timeout=300,
@@ -205,18 +259,27 @@ in
         [a] = alerts(name)
         print(json.dumps(a, indent=2))
         labels = a["labels"]
-        assert labels["instance"] == "core4", labels
+        assert labels.get("instance") == instance, labels
         assert labels["severity"] == severity, labels
         assert set(labels) <= {"alertname", "alertgroup", "instance", "severity", "stats_result"}, labels
         assert a["annotations"]["summary"] == summary, a["annotations"]
         assert [r["name"] for r in a["receivers"]] == [receiver], a["receivers"]
-        text = json.dumps({"labels": labels, "annotations": a["annotations"]})
-        for address in ("${core4Ip}", "${net.hosts.${collector}.ip}", "${banned}"):
-            assert address not in text, f"{address} in {text}"
+        unnamed(json.dumps({"labels": labels, "annotations": a["annotations"]}))
 
-    def ssh(key, login):
+    def unnamed(text):
+        for word in ADDRESSES + ["${stranger}"]:
+            assert word not in text, f"{word} in {text}"
+
+    def pushes(name):
+        """Each push Alertmanager made with the alert in it."""
+        out = collector.succeed("cat ${pushLog} 2>/dev/null || true")
+        records = [json.loads(line) for line in out.splitlines()]
+        return [r for r in records if name in [a["labels"]["alertname"] for a in r["body"]["alerts"]]]
+
+    def ssh(key, login, source=None):
+        bind = f"-b {source} " if source else ""
         collector.succeed(
-            f"ssh -i {key} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o BatchMode=yes "
+            f"ssh -i {key} {bind}-o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o BatchMode=yes "
             f"{login}@${core4Ip} true </dev/null"
         )
 
@@ -228,9 +291,11 @@ in
     EXPRS = json.loads(${builtins.toJSON (builtins.toJSON exprs)})
     SILENT = ${builtins.toJSON silent}
     assert SILENT != EXPRS["JournalSilent"]
+    ADDRESSES = ["${core4Ip}", "${net.hosts.${collector}.ip}", "${banned}", "${adminIp}", "${adminVpnIp}", "${otherIp}"]
+    LOGIN_SUMMARY = "Someone logged in to core4 as its own user over SSH"
 
     start_all()
-    for unit in ("victorialogs", "vmauth-logs", "victoriametrics", "alertmanager", "vmalert-logs"):
+    for unit in ("victorialogs", "vmauth-logs", "victoriametrics", "alertmanager", "vmalert-logs", "ntfy-stub"):
         collector.wait_for_unit(f"{unit}.service")
     for unit in ("sshd", "fail2ban", "systemd-journal-upload"):
         core4.wait_for_unit(f"{unit}.service")
@@ -241,6 +306,7 @@ in
         ssh("/etc/diag-key", "diag")
         wait_stored("Accepted publickey for diag")
         assert stats("HostUserLogin") == [], stats("HostUserLogin")
+        assert stats("HostUserLoginUnknownSource") == [], stats("HostUserLoginUnknownSource")
 
     with subtest("a refused sudo password is SudoFailed, at high priority"):
         core4.fail("su core4 -c 'echo wrong | sudo -S -k true'")
@@ -248,6 +314,7 @@ in
         wait_alert("SudoFailed", "critical", "critical", "sudo refused a password on core4.")
         # The same evaluation saw diag's login.
         assert alerts("HostUserLogin") == [], alerts("HostUserLogin")
+        assert alerts("HostUserLoginUnknownSource") == [], alerts("HostUserLoginUnknownSource")
 
     with subtest("a fail2ban ban is Fail2banBan, at default priority"):
         core4.succeed("fail2ban-client set sshd banip ${banned}")
@@ -260,17 +327,58 @@ in
         [r] = stats("Fail2banBan")
         assert r["value"][1] == "1", r
 
-    with subtest("a login as the host's own user is HostUserLogin, at low priority"):
-        ssh("/etc/admin-key", "core4")
+    with subtest("a login from an admin machine is HostUserLogin alone, at low priority"):
+        ssh("/etc/admin-key", "core4", "${adminIp}")
         print(core4.succeed("journalctl -u sshd --no-pager | grep Accepted"))
-        wait_alert("HostUserLogin", "info", "info", "Someone logged in to core4 as its own user over SSH.")
+        wait_alert("HostUserLogin", "info", "info", LOGIN_SUMMARY + ".")
+        assert stats("HostUserLoginUnknownSource") == [], stats("HostUserLoginUnknownSource")
+
+    with subtest("so is one from its tunnel address"):
+        ssh("/etc/admin-key", "core4", "${adminVpnIp}")
+        wait_stored("Accepted publickey for core4 from ${adminVpnIp}")
+        [r] = stats("HostUserLogin")
+        assert r["value"][1] == "2", r
+        assert stats("HostUserLoginUnknownSource") == [], stats("HostUserLoginUnknownSource")
+
+    with subtest("a login from elsewhere on trusted is HostUserLoginUnknownSource, pushed at once"):
+        ssh("/etc/admin-key", "core4", "${otherIp}")
+        wait_alert(
+            "HostUserLoginUnknownSource", "critical", "critical", LOGIN_SUMMARY + ", not from an admin machine."
+        )
+        [r] = stats("HostUserLogin")
+        assert r["value"][1] == "2", r
+        collector.wait_until_succeeds("grep -q HostUserLoginUnknownSource ${pushLog}", timeout=120)
+        [push] = pushes("HostUserLoginUnknownSource")
+        assert push["query"]["priority"] == ["high"], push["query"]
+        # Raised minutes earlier, HostUserLogin still waits for its batch.
+        assert pushes("HostUserLogin") == [], pushes("HostUserLogin")
+
+    with subtest("a line under a name the fleet lacks is JournalUnknownHost alone"):
+        core4.succeed("echo ${stranger} > /proc/sys/kernel/hostname")
+        core4.succeed("logger -t sudo 'pam_unix(sudo:auth): authentication failure; stand-in'")
+        wait_stored("authentication failure", "${stranger}")
+        core4.succeed("echo core4 > /proc/sys/kernel/hostname")
+        fresh(core4, "named again")
+        wait_alert(
+            "JournalUnknownHost", "warning", "warning",
+            "Journal lines arrived from a host the fleet does not have.", instance=None,
+        )
+        # SudoFailed's query would have named it.
+        assert [r for r in stats("SudoFailed") if r["metric"].get("instance") != "core4"] == []
+        unnamed(curl("${alertmanager}/api/v2/alerts"))
+
+    with subtest("nothing pushed carries an address or that name"):
+        collector.wait_until_succeeds("grep -q JournalUnknownHost ${pushLog}", timeout=120)
+        sent = collector.succeed("cat ${pushLog}")
+        print(sent)
+        unnamed(sent)
 
     with subtest("a host uploading is not JournalSilent"):
         fresh(core4, "uploading")
         fresh(collector, "uploading")
         assert [r for r in silent() if r["metric"]["instance"] == "core4"] == []
 
-    with subtest("a host whose upload stops is JournalSilent"):
+    with subtest("a host whose upload stops is JournalSilent, and a name the fleet lacks is not"):
         core4.succeed("systemctl stop systemd-journal-upload")
         time.sleep(70)
         fresh(collector, "after the stop")

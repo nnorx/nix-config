@@ -198,8 +198,10 @@ revision, root device, last upgrade and failed units.
 | `ImmichDumpStale` | Immich has dumped no database in 2 days | warning | `journalctl -u immich-server` on vault, and `/srv/photos/backups` |
 | `SudoFailed` | sudo refused a password in 15 minutes | critical | Its `sudo` lines, as in Logs |
 | `Fail2banBan` | fail2ban banned an address in 15 minutes | warning | Its `fail2ban` lines |
-| `HostUserLogin` | An SSH login as the host's user in the hour | info | Its `sshd-session` lines |
+| `HostUserLogin` | An SSH login as the host's user from an admin machine in the hour | info | Its `sshd-session` lines |
+| `HostUserLoginUnknownSource` | The same from elsewhere, in 15 minutes | critical | The address, in its `sshd-session` lines. From gate, an admin machine off its reservation. Otherwise revoke its key in `lib/ssh-keys.nix` |
 | `JournalSilent` | A host that sent lines in the day sent none for 30 minutes | warning | Its `systemd-journal-upload`, or core5's `victorialogs` when all are silent |
+| `JournalUnknownHost` | Another name sent lines in the hour | warning | `_time:1h \| stats by (_HOSTNAME) count()` |
 | `Watchdog` | Always | none | Routed to healthchecks.io alone, below |
 
 `Watchdog` pings healthchecks.io every 5 minutes as `core5-metrics-watchdog`. When
