@@ -82,6 +82,8 @@ let
 
   # The service on loopback, over TLS to one that serves it itself. There its
   # certificate is self-signed, and proves nothing a check could rely on.
+  # Caddy would send it its own address as Host; the site's name goes instead,
+  # which the UniFi controller compares to a login's Origin.
   upstream =
     s:
     let
@@ -90,6 +92,7 @@ let
     if (s.upstream or "http") == "https" then
       ''
         reverse_proxy https://localhost:${port} {
+          header_up Host {host}
           transport http {
             tls_insecure_skip_verify
           }
