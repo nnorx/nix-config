@@ -2,9 +2,9 @@
 # Runs scripts/dns-top-domains.sh against two pages of a stand-in query log,
 # served by a stubbed curl, and checks that what it promises never to print
 # stays out: the services' domain, a client address, an unlogged segment.
-# The domain entered is a zone, and so is one learned from answers: house's
-# one A answer is on the second page, so the first page's AAAA and challenge
-# lookups are relabelled only by the whole run's zones.
+# The domain entered is a zone, and so is one learned from answers:
+# house.example's one A answer is on the second page, so the first page's
+# AAAA and challenge lookups are relabelled only by the whole run's zones.
 # scripts/preflight-tests.sh runs it after cve-scan's report.
 set -euo pipefail
 
@@ -14,7 +14,6 @@ trap 'rm -rf "$work"' EXIT
 
 cat >"$work/net.json" <<'EOF'
 {
-  "ports": { "adguardWeb": 3000 },
   "resolvers": ["r1"],
   "hosts": { "r1": { "ip": "10.9.0.2" }, "svc": { "ip": "10.9.0.5" } },
   "segments": {
@@ -86,6 +85,18 @@ for mode in "" --full; do
   check "the unlogged segment left out" '! grep -q "secret\|^## work" <<<"$out"'
   check "other domains still listed" 'grep -q "example\.org" <<<"$out"'
 done
+
+# The query log's names are lowercase, so the domain as typed must be too.
+mode=mixed-case
+rm -f "$work/args"
+if ! out=$(run Typed.Example); then
+  echo "FAIL $mode: the script failed"
+  cat "$work/err"
+  failed=1
+else
+  check "the services' domain never printed" '! grep -qi "typed" - "$work/err" <<<"$out"'
+  check "the UI at its lowercase name" 'grep -q "https://adguard-r1\.typed\.example/control/querylog$" "$work/args"'
+fi
 
 mode=refused
 rm -f "$work/args"

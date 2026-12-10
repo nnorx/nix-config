@@ -85,6 +85,8 @@ ask_domain() {
   else
     read -r domain || true
   fi
+  # The query log's names are lowercase, and the zones are matched exactly.
+  domain=${domain,,}
   [[ $domain =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || {
     echo "dns-top-domains: that is not a plain domain name" >&2
     exit 1
