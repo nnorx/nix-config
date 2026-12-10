@@ -36,8 +36,8 @@ rec {
   wire = {
     wan = 1;
     trunk = 2;
-    # Nothing on it. gate's config expects its wired port, and without the
-    # device its boot waits five minutes for it.
+    # gate's config expects its wired port, and without the device its boot
+    # waits five minutes for it. gate-trusted-admin puts a host on it.
     wired = 3;
     # The tunnel's peers, in gate-tunnel.
     tunnel = 4;

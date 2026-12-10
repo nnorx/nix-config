@@ -174,12 +174,22 @@ let
 
   # SSH and the admin UIs on servers, which trusted reaches only from the
   # admin machines' reservations. lib/net.nix says which those are.
-  adminSources = map (d: d.ip) (
-    builtins.attrValues (
-      lib.filterAttrs (_: d: (d.admin or false) && d.segment == "trusted") net.devices
-    )
-  );
+  adminDevices = lib.filterAttrs (_: d: (d.admin or false) && d.segment == "trusted") net.devices;
+  adminSources = map (d: d.ip) (builtins.attrValues adminDevices);
   adminPorts = nftSet (map toString ([ 22 ] ++ map (p: net.ports.${p}) net.adminPorts));
+
+  # Each admin machine's MAC with its reservation, for the spoofing drop.
+  # Loaded after each load of the ruleset rather than included in it: a
+  # missing or malformed file then leaves the set empty, which drops the admin
+  # machines alone, where a failed include would leave gate with no ruleset at
+  # boot. nft's error would quote the MACs, so it is replaced.
+  adminPairs = config.sops.templates."trusted-admin-pairs.nft";
+  loadAdminPairs = pkgs.writeShellScript "trusted-admin-pairs" ''
+    if ! ${pkgs.nftables}/bin/nft -f ${adminPairs.path} >/dev/null 2>&1; then
+      echo "nft refused ${adminPairs.path}: check the admin devices' mac-* entries in secrets/gate.yaml" >&2
+      exit 1
+    fi
+  '';
 
   json = pkgs.formats.json { };
   keaConf = config.sops.templates."kea-dhcp4.conf";
@@ -370,6 +380,15 @@ in
         ip saddr @iot-trial counter name "iot-trial-dropped" drop comment "on trial without the internet"
       }
 
+      set trusted-admin-pairs {
+        type ether_addr . ipv4_addr
+        comment "each admin machine's mac and reservation, loaded after the ruleset"
+      }
+
+      counter trusted-admin-spoofed {
+        comment "trusted traffic from an admin machine's address but another mac, dropped"
+      }
+
       counter trusted-admin-dropped {
         comment "trusted connections to ssh or an admin ui on servers, not from an admin machine, dropped"
       }
@@ -431,7 +450,15 @@ in
       #
       # The egress jumps come after both, so they count only what would
       # otherwise reach nat's accept.
+      #
+      # An admin machine's address from any MAC but its own is dropped first,
+      # for every destination: the admin accept below and the admin sites'
+      # proxies trust the address, and a proxy sees only gate's MAC. The
+      # bridge passes each frame's source MAC through, on both its ports.
       extraForwardRules = lib.mkBefore ''
+        ${lib.optionalString (adminSources != [ ]) ''
+          iifname "${trustedBr}" ip saddr ${nftSet adminSources} ether saddr . ip saddr != @trusted-admin-pairs counter name "trusted-admin-spoofed" drop comment "an admin machine's address from another mac"
+        ''}
         iifname ${nftSet (quoted deniedUpstream)} oifname ${outward} ip daddr ${nftSet upstreamPrivate} drop comment "only trusted reaches upstream management"
         ${lib.optionalString (refuseDotIfaces != [ ]) ''
           iifname ${nftSet (quoted refuseDotIfaces)} oifname ${outward} tcp dport 853 counter reject with tcp reset comment "refuse DoT, so clients fall back to port 53"
@@ -485,6 +512,26 @@ in
     owner = "kea";
     restartUnits = [ "kea-dhcp4-server.service" ];
     file = json.generate "kea-dhcp4.conf" { Dhcp4 = config.gate.kea.dhcp4; };
+  };
+
+  # Rendered at activation, as Kea's config is. Each load of the ruleset
+  # empties the set and then fills it, and a changed MAC reloads the ruleset.
+  # A failed fill is ignored, since a failed ExecStartPost would run ExecStop,
+  # which deletes the ruleset.
+  sops.templates."trusted-admin-pairs.nft" = lib.mkIf (adminSources != [ ]) {
+    reloadUnits = [ "nftables.service" ];
+    content = ''
+      flush set inet nixos-fw trusted-admin-pairs
+      add element inet nixos-fw trusted-admin-pairs { ${
+        lib.concatStringsSep ", " (
+          lib.mapAttrsToList (device: d: "${config.sops.placeholder."mac-${device}"} . ${d.ip}") adminDevices
+        )
+      } }
+    '';
+  };
+  systemd.services.nftables.serviceConfig = lib.mkIf (adminSources != [ ]) {
+    ExecStartPost = lib.mkAfter [ "-${loadAdminPairs}" ];
+    ExecReload = lib.mkAfter [ "-${loadAdminPairs}" ];
   };
 
   # nixpkgs restarts Kea when its config's path changes, and the rendered
