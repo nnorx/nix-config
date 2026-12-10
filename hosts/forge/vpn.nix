@@ -5,7 +5,7 @@
 # access" in docs/router.md.
 #
 #   home (split)  The default. Only the fleet's addresses and DNS go through
-#                 the tunnel, so SSH, the AdGuard UI and filtered DNS work from
+#                 the tunnel, so SSH and filtered DNS work from
 #                 anywhere and everything else takes the local network.
 #   home (full)   Everything, for untrusted networks. It moves what the local
 #                 network can see to the home ISP rather than hiding it, and is

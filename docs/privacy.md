@@ -327,9 +327,10 @@ What the phones, plugs and laptops send is in the resolvers' query logs.
 nix run .#dns-top-domains -- --top 25
 ```
 
-It reads each resolver's AdGuard query log, read-only, as the admin user
-named after the host, prompting for each password. It needs to reach the
-AdGuard UI: forge at home or through the tunnel. The output is one Markdown
+It reads each resolver's AdGuard query log, read-only, at
+`https://adguard-<host>.<domain>`, as the admin user named after the host,
+prompting once for the domain and for each password. It runs on forge at
+home. The output is one Markdown
 table per segment. It never prints a client address or device name, counts
 reverse lookups and local names under a fixed label, and leaves out the
 unlogged segments entirely. `scripts/dns-top-domains.sh` has the options.

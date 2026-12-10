@@ -80,8 +80,8 @@ access", has the setup.
   key, so a WAN port scan finds nothing listening.
 - **Per-peer policy.** Peers get fixed addresses on the `vpn` segment, and
   what each reaches is `segments.vpn.grants` in `lib/net.nix`. forge gets
-  DNS, the AdGuard UI and SSH to the fleet. The phone's address is reserved,
-  with DNS alone and no key. No peer gets the UniFi UI.
+  DNS, SSH to the fleet and internet; the web UIs are reached at home. The
+  phone's address is reserved, with DNS alone and no key.
 - **forge's two profiles.** Split, the default, carries the home subnets and
   DNS. Full tunnel is for untrusted networks: it moves what the local network
   sees to the home ISP, bounded by the home upload.

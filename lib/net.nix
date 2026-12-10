@@ -127,11 +127,10 @@
       };
 
       # What each peer may reach beyond DNS, read by gate's forward rules:
-      #   adguard   the AdGuard UI on the fleet resolvers
       #   ssh       SSH to every server, and to gate itself
       #   internet  out `wan`, for a full-tunnel profile
-      # Nothing grants the UniFi UI, which administers the network. The phone
-      # gets DNS only, as the device most likely to be lost.
+      # No grant names a web UI, so those are reached at home. The phone gets
+      # DNS only, as the device most likely to be lost.
       #
       # DNS is every peer's and not a grant, because it cannot be refused: port
       # 53 is redirected on the tunnel too, ahead of every tunnel rule. The
@@ -140,7 +139,6 @@
       # every entry.
       grants = {
         forge = [
-          "adguard"
           "ssh"
           "internet"
         ];
@@ -150,7 +148,6 @@
       # Each but `internet` is a forward rule in hosts/gate/wireguard.nix,
       # which asserts that its rules and this list agree.
       grantNames = [
-        "adguard"
         "ssh"
         "internet"
       ];
@@ -431,8 +428,7 @@
 
     # The metrics stack (docs/observability.md). vmauth holds the store's
     # default port and passes reads alone, so a query there goes through it.
-    # Grafana is at 3030, since 3000 is adguardWeb and tunnel grants match on
-    # the number.
+    # Grafana is at 3030, since 3000 is adguardWeb.
     nodeExporter = 9100;
     victoriaMetrics = 8428;
     victoriaMetricsStore = 8430;

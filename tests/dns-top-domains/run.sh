@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs scripts/dns-top-domains.sh against two pages of a stand-in query log,
 # served by a stubbed curl, and checks that what it promises never to print
-# stays out: the services' domain, a client address, an unlogged segment. The
-# domain's one A answer is on the second page, so the first page's AAAA and
-# challenge lookups are relabelled only by the whole run's zones.
+# stays out: the services' domain, a client address, an unlogged segment.
+# The domain entered is a zone, and so is one learned from answers: house's
+# one A answer is on the second page, so the first page's AAAA and challenge
+# lookups are relabelled only by the whole run's zones.
 # scripts/preflight-tests.sh runs it after cve-scan's report.
 set -euo pipefail
 
@@ -30,6 +31,8 @@ q() { printf '{"client":"%s","question":{"name":"%s","type":"%s"},"answer":%s,"r
   printf ,
   q 10.9.10.7 _acme-challenge.house.example TXT '[]' NotFilteredNotFound
   printf ,
+  q 10.9.10.7 nas.typed.example AAAA '[]' NotFilteredNotFound
+  printf ,
   q 10.9.10.7 www.example.org A '[{"type":"A","value":"192.0.2.1"}]' NotFilteredNotFound
   printf ,
   q 10.9.20.4 secret.example.net A '[]' NotFilteredNotFound
@@ -41,9 +44,11 @@ q() { printf '{"client":"%s","question":{"name":"%s","type":"%s"},"answer":%s,"r
   printf ']}'
 } >"$work/page2.json"
 
+# Each call's arguments, a line each, then the page its older_than names.
 mkdir "$work/bin"
 cat >"$work/bin/curl" <<EOF
 #!$BASH
+printf '%s\n' "\$*" >>"$work/args"
 page=page1
 for a in "\$@"; do [[ \$a != older_than=* ]] || page=\${a#older_than=}; done
 cat "$work/\$page.json"
@@ -57,20 +62,37 @@ check() {
   fi
 }
 
+# The domain, then the password, as the prompts read them.
+run() {
+  printf '%s\npw\n' "$1" | PATH="$work/bin:$PATH" DNS_TOP_NET="$work/net.json" \
+    DNS_TOP_ROWS="$root/scripts/dns-top-domains.jq" \
+    "$BASH" -euo pipefail "$root/scripts/dns-top-domains.sh" ${2:+"$2"} 2>"$work/err"
+}
+
 failed=0
 for mode in "" --full; do
-  if ! out=$(echo pw | PATH="$work/bin:$PATH" DNS_TOP_NET="$work/net.json" \
-    DNS_TOP_ROWS="$root/scripts/dns-top-domains.jq" \
-    "$BASH" -euo pipefail "$root/scripts/dns-top-domains.sh" ${mode:+"$mode"} 2>"$work/err"); then
+  rm -f "$work/args"
+  if ! out=$(run typed.example "$mode"); then
     echo "FAIL ${mode:-registrable}: the script failed"
     cat "$work/err"
     failed=1
     continue
   fi
-  check "the services' domain never printed" '! grep -q house <<<"$out"'
-  check "its three lookups counted as local" 'grep -qF "| 3 | 0 | (local name) |" <<<"$out"'
+  check "the services' domains never printed" '! grep -q "house\|typed" - "$work/err" <<<"$out"'
+  check "their four lookups counted as local" 'grep -qF "| 4 | 0 | (local name) |" <<<"$out"'
+  check "the UI at its name" 'grep -q "https://adguard-r1\.typed\.example/control/querylog$" "$work/args"'
+  check "the certificate checked" '! grep -qE -- "(^| )(-k|--insecure)( |$)" "$work/args"'
   check "no client address" '! grep -q "10\.9\." <<<"$out"'
   check "the unlogged segment left out" '! grep -q "secret\|^## work" <<<"$out"'
   check "other domains still listed" 'grep -q "example\.org" <<<"$out"'
 done
+
+mode=refused
+rm -f "$work/args"
+if run "bad/domain" >/dev/null; then
+  echo "FAIL $mode: a domain that is not a plain name was accepted"
+  failed=1
+else
+  check "a domain that is not a plain name, before any request" 'grep -q "not a plain domain name" "$work/err" && [[ ! -e $work/args ]]'
+fi
 exit $failed
