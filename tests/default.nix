@@ -42,6 +42,7 @@ pkgs.lib.genAttrs
     "journal-upload"
     "log-alerts"
     "sops-pq"
+    "unifi-podman"
   ]
   (
     name:

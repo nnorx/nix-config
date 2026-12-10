@@ -1,8 +1,9 @@
 # UniFi controller
 
 Runs on core5 as two pinned containers, the Network Application and its
-MongoDB, on a private Docker network. Only the application publishes ports; the
-database is reachable from nothing but the other container. See
+MongoDB, under rootless Podman as `unifi`, a system user owning only their
+data. Only the application reaches the database. The published ports are host
+sockets, which core5's firewall admits. See
 [`modules/unifi.nix`](../modules/unifi.nix).
 
 It manages the Flex switch and the U7 Pro. Its database holds adoption state,
@@ -62,17 +63,15 @@ before every start, without which adoption loops on the container's address.
 ## Backups
 
 Adoption state, SSIDs, PSKs and VLAN assignments live in MongoDB. The controller
-writes its own backups to `/var/lib/unifi/config/data/backup/`, owned by the
-`core5` user so they can be copied without root:
+writes its own backups to `/var/lib/unifi/config/data/backup/`, owned by
+`unifi`. By hand, on core5:
 
 ```bash
-scp -r core5:/var/lib/unifi/config/data/backup/ ./unifi-backup-$(date +%F)/
+sudo tar -C /var/lib/unifi/config/data -c backup > ~/unifi-backup-$(date +%F).tar
 ```
 
 **Treat those as sensitive.** They contain Wi-Fi PSKs and device credentials, so
 they do not belong in this repo or any public location.
-
-This is state that lives outside the flake and is not reproducible from Nix.
 
 ### The automated copy
 

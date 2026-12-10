@@ -1,7 +1,6 @@
 # core5's DNS, in VMs: a host lookup goes over TLS to the outside resolver; a
-# container's lookup, from a user-defined network as the UniFi containers'
-# are, does too; and with 853 dropped, lookups fail rather than go out in
-# plaintext.
+# Docker container's lookup, from a user-defined network, does too; and
+# with 853 dropped, lookups fail rather than go out in plaintext.
 #
 # core5 here is hosts/core5/dns.nix and Docker on one NIC, whose default route
 # is the outside node. That node holds the addresses of `encryptedResolvers`

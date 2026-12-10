@@ -37,16 +37,11 @@
     "vmauth-logs-query"
   ];
 
-  # This host's user, which the UniFi container runs as.
-  #
-  # The uid is pinned because the UniFi container needs a numeric PUID at
-  # evaluation time, and NixOS otherwise allocates normal-user ids at
-  # activation, leaving `users.users.<n>.uid` null in the config.
-  #
-  # 1000, not 1001. It was 1001 before the NVMe migration, but that install
-  # allocated ids in a different order and `/var/lib/nixos`, which holds the
-  # allocation state, was not carried across. Declaring a uid does not move an
-  # existing account, so the pin and the account disagreed and home-manager
+  # This host's user, at the uid of its account on disk: 1000, not 1001. It
+  # was 1001 before the NVMe migration, but that install allocated ids in a
+  # different order and `/var/lib/nixos`, which holds the allocation state,
+  # was not carried across. Declaring a uid does not move an existing
+  # account, so the pin and the account disagreed and home-manager
   # refused to activate with `UID is "1000", expected "1001"`. The number is
   # arbitrary; agreeing with the account on disk is the requirement.
   #
@@ -95,13 +90,11 @@
   # The switch and AP need three UniFi ports: inform for device state, STUN to
   # stay reachable, and discovery for adoption. The UI is on loopback, behind
   # the proxy. The MongoDB port is deliberately absent, since it is published
-  # to nothing and lives on the container network.
+  # to nothing and lives in the containers' namespace.
   #
-  # The UniFi ports are listed here for clarity, not for scoping. Docker DNATs
-  # them to the container before INPUT, so these rules never see that traffic;
-  # the address modules/unifi.nix publishes them on is what scopes them. The
-  # one exception is a discovery broadcast, which Docker does not DNAT, so it
-  # does pass through here, and the rule for it is what admits it.
+  # These rules are what admit the UniFi ports. Rootless Podman's pasta holds
+  # them as host sockets (modules/unifi.nix), so their traffic passes INPUT
+  # with the device's own source.
   #
   # Home Assistant is opened here rather than with the module's `openFirewall`,
   # which opens the port on every interface.
