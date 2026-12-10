@@ -1465,6 +1465,69 @@ let
         ])
       ];
     }
+    # NavidromeBackupStale: as ImmichDumpStale.
+    {
+      interval = "1h";
+      input_series = [
+        (series "fleet_navidrome_backup_last_timestamp_seconds" (node "vault")
+          "${at 0}x23 ${at 24}x23 ${at 48}x100"
+        )
+      ];
+      alert_rule_test = [
+        (expect "90h" "NavidromeBackupStale" "reminders" [ ])
+        (expect "100h" "NavidromeBackupStale" "reminders" [
+          {
+            instance = "vault";
+            severity = "warning";
+            summary = "Navidrome on vault has made no backup in 2 days.";
+          }
+        ])
+      ];
+    }
+    # SnapshotStale: drive snapshotted daily throughout, music until 48 hours.
+    {
+      interval = "1h";
+      input_series =
+        let
+          snapshot =
+            subvolume:
+            series "fleet_array_snapshot_last_timestamp_seconds" (node "vault" // { inherit subvolume; });
+        in
+        [
+          (snapshot "drive" "${at 0}x23 ${at 24}x23 ${at 48}x23 ${at 72}x23 ${at 96}x10")
+          (snapshot "music" "${at 0}x23 ${at 24}x23 ${at 48}x100")
+        ];
+      alert_rule_test = [
+        (expect "90h" "SnapshotStale" "reminders" [ ])
+        (expect "100h" "SnapshotStale" "reminders" [
+          {
+            instance = "vault";
+            subvolume = "music";
+            severity = "warning";
+            summary = "The array on vault has no snapshot of music from the last 2 days.";
+          }
+        ])
+      ];
+    }
+    # A subvolume with no snapshot at all reads 0.
+    {
+      interval = "1h";
+      input_series = [
+        (series "fleet_array_snapshot_last_timestamp_seconds" (
+          node "vault" // { subvolume = "phones"; }
+        ) "0x10")
+      ];
+      alert_rule_test = [
+        (expect "1h" "SnapshotStale" "reminders" [
+          {
+            instance = "vault";
+            subvolume = "phones";
+            severity = "warning";
+            summary = "The array on vault has no snapshot of phones from the last 2 days.";
+          }
+        ])
+      ];
+    }
 
     # 100 days of gate's view of three peers. phone connected in the first
     # hour and never again, and has read 0 since gate rebooted on day 50. forge connected every hour until gate rebooted 6

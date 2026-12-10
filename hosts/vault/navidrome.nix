@@ -14,6 +14,31 @@ let
   backups = "${music}/.navidrome";
   # On the SSD alone, read by systemd rather than Navidrome.
   keyFile = "/var/lib/navidrome/password-key.env";
+  textfileDir = "/run/fleet-metrics";
+
+  # For NavidromeBackupStale, read as immich.nix's fleet-immich reads dumps.
+  state = pkgs.writeShellApplication {
+    name = "fleet-navidrome";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.findutils
+    ];
+    text = ''
+      newest=0
+      if [ -d ${backups} ]; then
+        newest=$(find ${backups} -maxdepth 1 -name 'navidrome_backup_*.db' -printf '%T@\n' | sort -n | tail -n 1)
+        [ -n "$newest" ] || newest=$(stat -c %W ${backups})
+      fi
+      tmp=$(mktemp -p ${textfileDir})
+      {
+        echo '# HELP fleet_navidrome_backup_last_timestamp_seconds When Navidrome last backed up its database.'
+        echo '# TYPE fleet_navidrome_backup_last_timestamp_seconds gauge'
+        echo "fleet_navidrome_backup_last_timestamp_seconds ''${newest%.*}"
+      } >"$tmp"
+      chmod 0644 "$tmp"
+      mv "$tmp" ${textfileDir}/navidrome.prom
+    '';
+  };
 
   prepare = pkgs.writeShellApplication {
     name = "navidrome-prepare";
@@ -97,5 +122,26 @@ in
     };
   };
 
-  fleetAlerts.failure = [ "navidrome" ];
+  systemd.tmpfiles.settings.fleet-metrics.${textfileDir}.d.mode = "0755";
+  systemd.services.fleet-navidrome = {
+    description = "Write Navidrome's last backup for node_exporter";
+    unitConfig.ConditionPathIsMountPoint = music;
+    serviceConfig = import ../../lib/hardening.nix // {
+      Type = "oneshot";
+      ExecStart = lib.getExe state;
+      ReadWritePaths = [ textfileDir ];
+    };
+  };
+  systemd.timers.fleet-navidrome = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "hourly";
+      Persistent = true;
+    };
+  };
+
+  fleetAlerts.failure = [
+    "navidrome"
+    "fleet-navidrome"
+  ];
 }

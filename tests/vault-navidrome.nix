@@ -145,6 +145,14 @@
     with subtest("its backup lands on the array"):
         vault.wait_until_succeeds("ls /srv/music/.navidrome/navidrome_backup_*.db", timeout=120)
 
+    with subtest("fleet-navidrome: the newest backup's time"):
+        # A backup each minute may land between the two reads.
+        vault.wait_until_succeeds(
+            "systemctl start fleet-navidrome && "
+            "grep -qx \"fleet_navidrome_backup_last_timestamp_seconds $(stat -c %Y $(ls -t /srv/music/.navidrome/navidrome_backup_*.db | head -n 1))\" /run/fleet-metrics/navidrome.prom",
+            timeout=60,
+        )
+
     with subtest("a restart keeps the key, and the logins it encrypted"):
         vault.succeed("systemctl restart navidrome")
         vault.wait_for_open_port(${toString net.ports.navidrome})
