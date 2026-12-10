@@ -2,7 +2,8 @@
 # one script: the first argument names the tool. Each call is logged to
 # $PH/log. tests/pr-handoff/run.sh has the cases.
 #
-#   $PH/pr        what `gh pr view <number>` answers: state, head, base, head id
+#   $PH/pr        what `gh pr view <number>` answers: state, head, base, head id,
+#                 url
 #   $PH/view      what `gh pr view <branch>` answers: number, state, base.
 #                 `gh pr create` writes it, and $PH/pr if there is none, as PR 1
 #   $PH/on-less   a script the first `less` runs, as if during the review
@@ -50,7 +51,7 @@ case $tool in
           shift
         done
         echo "1 OPEN $into" >"$PH/view"
-        [[ -e $PH/pr ]] || echo "OPEN $head $into $(git rev-parse HEAD)" >"$PH/pr"
+        [[ -e $PH/pr ]] || echo "OPEN $head $into $(git rev-parse HEAD) https://github.invalid/o/r/pull/1" >"$PH/pr"
         echo "https://github.invalid/pull/1"
         ;;
       "pr diff") echo "stand-in diff" ;;
@@ -65,7 +66,17 @@ case $tool in
           echo '[{"name":"preflight","workflow":"ci","state":"SUCCESS","bucket":"pass"},{"name":"docs","workflow":"ci","state":"SKIPPED","bucket":"skipping"}]'
         fi
         ;;
-      "pr merge" | "pr edit") ;;
+      "pr merge")
+        # gh's local delete, which --repo turns off, as far as its
+        # message when the branch is out where it runs.
+        if [[ " $* " != *" --repo "* ]]; then
+          head=$(cut -d' ' -f2 "$PH/pr")
+          if [[ $(git symbolic-ref --quiet --short HEAD) == "$head" ]]; then
+            echo "! Branch $head is checked out in the current worktree ($PWD); skipping local delete" >&2
+          fi
+        fi
+        ;;
+      "pr edit") ;;
       *) exit 1 ;;
     esac
     ;;

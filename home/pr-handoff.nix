@@ -4,15 +4,23 @@
 # shows what it is about to publish and asks first, because the text goes out
 # public and under Nick's name. The core plugin's pr-handoff skill is the
 # other half: how Claude writes those files.
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 {
   home.packages = [
     (pkgs.callPackage ../pkgs/pr-handoff { gh = config.programs.gh.package; })
   ];
 
+  # ph and phm (pr-handoff.sh): functions, not aliases, so a merge that
+  # removes the worktree the shell is in leaves it in the main checkout.
+  programs.zsh.initContent = lib.mkAfter "source ${./pr-handoff.sh}";
+  programs.bash.initExtra = lib.mkAfter "source ${./pr-handoff.sh}";
+
   shell-common.aliases = {
-    ph = "pr-handoff";
-    phm = "pr-handoff merge";
     # What this branch adds since it left the default branch, which is what
     # its PR shows. Three dots: from where they diverged, so commits merged to
     # main since then do not show up reversed. origin/HEAD rather than main,

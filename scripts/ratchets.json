@@ -1,8 +1,8 @@
 {
-  "prose": 32702,
+  "prose": 32700,
   "comments": {
     "nix": 23.5,
-    "sh": 18.3
+    "sh": 18.0
   },
   "shell": {
     "default": 300,

@@ -53,6 +53,17 @@ kase("land_clean", "land: merged at the tip, clean, sessions done: all removed, 
   assert.equal(c.count((l) => l.tool === "ntfy"), 0, "no push");
 });
 
+kase("land_gone", "land: the worktree and branch gone already, as pr-handoff merge leaves them: the session removed, Done", async (c) => {
+  const wt = mergedHandoff(c);
+  c.git("-C", c.demo, "worktree", "remove", wt);
+  c.git("-C", c.demo, "update-ref", "-d", `refs/heads/${BRANCH}`);
+  assert.equal((await c.ns(["run"])).status, 0);
+  assert.equal(c.count((l) => l.tool === "claude" && l.args?.join(" ") === "rm job-1"), 1, "the session removed");
+  assert.ok(c.comments().includes("Merged in [#12](https://github.com/test/demo/pull/12). Removed the agent's session."), c.comments());
+  assert.equal(c.stateName(), "Done");
+  assert.equal(c.st(), undefined, "the issue forgotten");
+});
+
 kase("land_moved_tip", "land: the tip moved past the merged head: all kept", async (c) => {
   const wt = mergedHandoff(c);
   const merged = c.git("-C", wt, "rev-parse", "HEAD");

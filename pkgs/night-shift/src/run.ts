@@ -12,6 +12,7 @@ import { basename, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { agent, atWork, cl, roster, type Session } from "./claude.ts";
 import { takeDrafts } from "./drafts.ts";
+import { placeholder } from "./placeholder.ts";
 import { type Env, HANDS_ON, NEEDS, QUEUED, READY, RUNNING } from "./env.ts";
 import { closed, comment, getIssue, type Issue, move, trimEnd, writeIssue } from "./issues.ts";
 import { type Linear, LinearError } from "./linear.ts";
@@ -65,12 +66,6 @@ function update(f: string, change: (s: State) => void): void {
   const s = read(f);
   change(s);
   write(f, s);
-}
-
-/** An empty file nobody may write: what Claude's sandbox mounts over a file it protects, left behind. */
-function placeholder(f: string): boolean {
-  const st = lstatSync(f, { throwIfNoEntry: false });
-  return !!st?.isFile() && st.size === 0 && (st.mode & 0o222) === 0;
 }
 
 const secs = (iso: string) => Math.floor(Date.parse(iso) / 1000);
