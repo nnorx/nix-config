@@ -49,10 +49,10 @@ let
   # full admin login all the same: AdGuard has no read-only role, and the login
   # works wherever AdGuard's UI is reachable, which is the resolver's proxy,
   # from the sources its `net.services` entry allows. The timer uses it over
-  # loopback alone, its
-  # password reaches the unit as a systemd credential, and mutableSettings
-  # puts back anything changed through it at AdGuard's next start. Its password
-  # and hash are a pair in sops, made together (docs/observability.md).
+  # loopback alone, its password reaches the unit as a systemd credential, and
+  # mutableSettings puts back anything changed through it at AdGuard's next
+  # start. Its password and hash are a pair in sops, made together
+  # (docs/observability.md).
   metricsUser = "metrics";
 
   # core5's probe, two a minute from one address (modules/blackbox.nix). Left
@@ -380,7 +380,10 @@ in
     openFirewall = false; # Managed per-interface in host config
 
     settings = {
-      # Reached through the host's proxy (modules/proxy.nix).
+      # Reached through the host's proxy (modules/proxy.nix). AdGuard counts
+      # failed logins by the connecting address, so the UI's and the timer's
+      # share one: five failures pause both for 15 minutes, inside
+      # AdGuardStatsMissing's 30.
       http.address = "127.0.0.1:${toString net.ports.adguardWeb}";
       users = [
         {

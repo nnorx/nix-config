@@ -182,10 +182,10 @@ nmcli connection down "home (split)"
 ```
 
 Only one can be up at a time: they share an interface, so bringing one up
-takes the other down. Split is the default. Through it `ssh core4`, `ssh core5` and `ssh lifeline`
-work as at home, and gate is `ssh gate-vpn`. The web UIs, AdGuard's among
-them, are reached at home. Use full on networks you
-do not trust; it is bounded by the home upload.
+takes the other down. Split is the default. Through it `ssh core4`, `ssh
+core5` and `ssh lifeline` work as at home, and gate is `ssh gate-vpn`. Web
+UIs are reached at home. Use full on networks you do not trust; it is bounded
+by the home upload.
 
 **Not at home.** gate answers WireGuard on its WAN port only, so from inside the
 house the tunnel never comes up, and a profile left on sends DNS into it. If

@@ -328,12 +328,12 @@ nix run .#dns-top-domains -- --top 25
 ```
 
 It reads each resolver's AdGuard query log, read-only, at
-`https://adguard-<host>.<domain>`, as the admin user named after the host,
-prompting once for the domain and for each password. It runs on forge at
-home. The output is one Markdown
-table per segment. It never prints a client address or device name, counts
-reverse lookups and local names under a fixed label, and leaves out the
-unlogged segments entirely. `scripts/dns-top-domains.sh` has the options.
+`https://adguard-<host>.<domain>` from an admin machine at home, as the admin
+user named after the host, prompting once for the domain and each password.
+The output is one Markdown table per segment. It never prints a client
+address or device name, counts reverse lookups and local names under a fixed
+label, and leaves out the unlogged segments. `scripts/dns-top-domains.sh` has
+the options.
 
 Run it in your own terminal, not through an agent: it summarises the house's
 browsing. Read it before pasting any of it, and `--exclude` the house's own
