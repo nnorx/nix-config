@@ -9,8 +9,9 @@
 # Caddy starts, a trusted source reaches Immich, uploads and opens its
 # websocket through it, the collector reaches its probe alone, another source
 # on servers gets a 403, an `admin` site answers the admin machines alone,
-# as does one whose service serves TLS itself, core5's HTTPS probes pass from
-# the collector, and a renewed certificate is served after a reload.
+# as does one whose service serves TLS itself under the site's name, core5's
+# HTTPS probes pass from the collector, and a renewed certificate is served
+# after a reload.
 # A failed reload fails the unit and is tried again, a symlink to a root-only
 # file goes no further than lego's user could read, and a 502 logs no client.
 { net }:
@@ -187,10 +188,29 @@ in
           wantedBy = [ "multi-user.target" ];
           serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server ${toString consolePort} --bind 127.0.0.1 --directory ${pkgs.writeTextDir "index.html" "console"}";
         };
+        # Answers its own name alone, as the UniFi controller refuses a login
+        # whose Origin is not the Host it was sent.
         systemd.services.tls-console = {
           wantedBy = [ "multi-user.target" ];
           serviceConfig = {
-            ExecStart = "${lib.getExe pkgs.socat} OPENSSL-LISTEN:${toString tlsConsolePort},bind=127.0.0.1,fork,reuseaddr,verify=0,cert=/etc/stand-in/self.pem,key=/etc/stand-in/self.key TCP:127.0.0.1:${toString consolePort}";
+            ExecStart = "${pkgs.python3}/bin/python3 ${pkgs.writeText "tls-console.py" ''
+              import http.server, ssl
+
+              class Handler(http.server.BaseHTTPRequestHandler):
+                  def do_GET(self):
+                      ok = self.headers.get("Host") == "${tlsConsole}"
+                      body = b"console" if ok else b"wrong host"
+                      self.send_response(200 if ok else 403)
+                      self.send_header("Content-Length", str(len(body)))
+                      self.end_headers()
+                      self.wfile.write(body)
+
+              server = http.server.HTTPServer(("127.0.0.1", ${toString tlsConsolePort}), Handler)
+              context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+              context.load_cert_chain("/etc/stand-in/self.pem", "/etc/stand-in/self.key")
+              server.socket = context.wrap_socket(server.socket, server_side=True)
+              server.serve_forever()
+            ''}";
             DynamicUser = true;
           };
         };
