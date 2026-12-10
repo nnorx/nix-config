@@ -25,7 +25,8 @@ int main(int argc, char **argv) {
     return USAGE;
   }
   const char *name = argv[2];
-  int dir = open(argv[1], O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  // O_NONBLOCK, as for NAME below: a FIFO for DIR is refused, never waited on.
+  int dir = open(argv[1], O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK);
   if (dir < 0) return errno == ENOENT ? NONE : errno == ELOOP || errno == ENOTDIR ? NOT_DIR : fail(argv[1]);
   struct stat d, st, f;
   if (fstat(dir, &d) < 0) return fail(argv[1]);

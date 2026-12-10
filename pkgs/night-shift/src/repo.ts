@@ -31,6 +31,9 @@ export function readAgentFile(readAt: string, path: string): { text: string } | 
   return got && "bytes" in got ? { text: got.bytes.toString("utf8") } : got;
 }
 
+/** The most an agent's file may hold, far past any result or draft. */
+export const MAX_AGENT_BYTES = 64 * 1024 * 1024;
+
 /**
  * readAgentFile's bytes, undecoded, for a reader that checks the encoding
  * itself. Read by night-shift-read-at (read-at.c), which looks the file up in
@@ -40,7 +43,9 @@ export function readAgentFile(readAt: string, path: string): { text: string } | 
 export function readAgentBytes(readAt: string, path: string, before?: () => void): { bytes: Buffer } | { refused: string } | undefined {
   const dir = dirname(path);
   before?.();
-  const r = spawnSync(readAt, [dir, basename(path)], { maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(readAt, [dir, basename(path)], { maxBuffer: MAX_AGENT_BYTES });
+  // Refused, so the issue says why, rather than a warning on every run.
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS") return { refused: `\`${path}\` is over ${MAX_AGENT_BYTES >> 20} MiB` };
   if (r.error) throw r.error;
   switch (r.status) {
     case 0:

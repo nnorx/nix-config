@@ -3,11 +3,11 @@
 // forge.test.ts has the same refusals as a run reports them.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readAgentBytes } from "../../pkgs/night-shift/src/repo.ts";
+import { MAX_AGENT_BYTES, readAgentBytes } from "../../pkgs/night-shift/src/repo.ts";
 
 const helper = process.env.NIGHT_SHIFT_READ_AT || (() => {
   throw new Error("NIGHT_SHIFT_READ_AT is not set: run these through preflight");
@@ -59,6 +59,18 @@ test("readAgentBytes: a FIFO: refused, without waiting for a writer", () => {
     rmSync(`${d}/results/TST-1.md`);
     assert.equal(spawnSync("mkfifo", [`${d}/results/TST-1.md`]).status, 0);
     assert.deepEqual(readAgentBytes(helper, `${d}/results/TST-1.md`), notFile(d));
+  });
+});
+
+test("readAgentBytes: a FIFO for the directory, or a file past the cap: refused", () => {
+  scratch((d) => {
+    rmSync(`${d}/results`, { recursive: true });
+    assert.equal(spawnSync("mkfifo", [`${d}/results`]).status, 0);
+    assert.deepEqual(readAgentBytes(helper, `${d}/results/TST-1.md`), notDir(d));
+  });
+  scratch((d) => {
+    truncateSync(`${d}/results/TST-1.md`, MAX_AGENT_BYTES + 1);
+    assert.deepEqual(readAgentBytes(helper, `${d}/results/TST-1.md`), { refused: `\`${d}/results/TST-1.md\` is over 64 MiB` });
   });
 });
 
