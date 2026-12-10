@@ -127,11 +127,10 @@
       };
 
       # What each peer may reach beyond DNS, read by gate's forward rules:
-      #   adguard   the AdGuard UI on the fleet resolvers
       #   ssh       SSH to every server, and to gate itself
       #   internet  out `wan`, for a full-tunnel profile
-      # Nothing grants the UniFi UI, which administers the network. The phone
-      # gets DNS only, as the device most likely to be lost.
+      # No grant names a web UI, so those are reached at home. The phone gets
+      # DNS only, as the device most likely to be lost.
       #
       # DNS is every peer's and not a grant, because it cannot be refused: port
       # 53 is redirected on the tunnel too, ahead of every tunnel rule. The
@@ -140,7 +139,6 @@
       # every entry.
       grants = {
         forge = [
-          "adguard"
           "ssh"
           "internet"
         ];
@@ -150,7 +148,6 @@
       # Each but `internet` is a forward rule in hosts/gate/wireguard.nix,
       # which asserts that its rules and this list agree.
       grantNames = [
-        "adguard"
         "ssh"
         "internet"
       ];
@@ -290,10 +287,9 @@
   # The UIs that administer something, as names in `ports`, which from trusted
   # only the admin `devices` reach on servers, as with SSH. The rest of trusted
   # keeps everything else there, Home Assistant and DNS among it. A UI behind a
-  # host's proxy is an `admin` entry in `services` instead.
-  adminPorts = [
-    "adguardWeb"
-  ];
+  # host's proxy is an `admin` entry in `services` instead, so this holds only
+  # one that cannot sit behind a proxy.
+  adminPorts = [ ];
 
   # The tunnel MTU, on gate and every peer. Over a mobile hotspot,
   # don't-fragment pings found 1376 the largest inner packet to survive (1436
@@ -410,11 +406,11 @@
   ];
 
   # Ports forming contracts between hosts, so they cannot live in one module:
-  # each resolver's AdGuard dials its own unbound; each opens adguardWeb.
+  # each resolver's AdGuard dials its own unbound.
   ports = {
     unbound = 5335;
 
-    adguardWeb = 3000;
+    adguardWeb = 3000; # on each resolver's loopback behind its proxy
 
     # UniFi controller, in containers on core5, which the switch and AP reach.
     unifiUi = 8443; # HTTPS admin UI, on core5's loopback behind its proxy
@@ -432,8 +428,7 @@
 
     # The metrics stack (docs/observability.md). vmauth holds the store's
     # default port and passes reads alone, so a query there goes through it.
-    # Grafana is at 3030, since 3000 is adguardWeb and tunnel grants match on
-    # the number.
+    # Grafana is at 3030, since 3000 is adguardWeb.
     nodeExporter = 9100;
     victoriaMetrics = 8428;
     victoriaMetricsStore = 8430;
@@ -526,6 +521,24 @@
       upstream = "https";
       probe = "/status";
       backup = "unifi-backup";
+    };
+    # One per resolver, so each UI depends on its own host alone.
+    adguard-core4 = {
+      host = "core4";
+      port = "adguardWeb";
+      segments = [ "trusted" ];
+      admin = true;
+      probe = "/login.html";
+      # Configured from this repo; its state is statistics and the query log.
+      backup = null;
+    };
+    adguard-lifeline = {
+      host = "lifeline";
+      port = "adguardWeb";
+      segments = [ "trusted" ];
+      admin = true;
+      probe = "/login.html";
+      backup = null;
     };
   };
 }

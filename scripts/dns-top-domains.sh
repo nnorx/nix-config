@@ -6,10 +6,10 @@
 # dns-top-domains.jq, both in the store.
 #
 # Read-only. It asks each resolver's AdGuard Home API for its query log with
-# GET requests, as the admin user the web UI uses, and changes nothing. Run it
-# from a machine that can reach the AdGuard UI, which is trusted or forge's
-# tunnel, in your own terminal: its output is a record of the house's
-# browsing, so it does not belong in a transcript.
+# GET requests, as the admin user the web UI uses, at the UI's name behind
+# the resolver's proxy, and changes nothing. Run it from an admin machine at
+# home, in your own terminal: its output is a record of the house's browsing,
+# so it does not belong in a transcript.
 #
 # What the output never holds:
 #
@@ -19,9 +19,8 @@
 #     household. Not even a count.
 #   - Reverse lookups, local names and the services' names, which spell out an
 #     address, a device's hostname or the services' domain. They are counted
-#     under a fixed label. The services' domain is learned from any answer at
-#     a fleet host's address in the run, so it takes one such lookup in the
-#     window, as opening a service in a browser makes.
+#     under a fixed label: the services' domain as entered, and any zone
+#     answered with a fleet host's address in the run.
 #
 # What it can still hold is any domain someone in the house looked up, the
 # house's own among them. Read it before pasting it anywhere, and pass
@@ -68,7 +67,6 @@ done
 
 net=$(<"$DNS_TOP_NET")
 excludeJson=$(jq -nc '$ARGS.positional' --args -- ${exclude[@]+"${exclude[@]}"})
-port=$(jq -r '.ports.adguardWeb' <<<"$net")
 mapfile -t resolvers < <(jq -r '.resolvers[]' <<<"$net")
 
 # Bounded by AdGuard: it scans at most 50000 log entries per request.
@@ -76,6 +74,24 @@ pageSize=5000
 
 counts=$(mktemp)
 trap 'rm -f "$counts"' EXIT
+
+# The services' domain, read once without echo, as it stays out of the
+# output. A plain domain name alone, since it becomes part of a URL.
+domain=""
+ask_domain() {
+  if [[ -t 0 ]]; then
+    read -rsp "The services' domain (services-domain in sops): " domain
+    echo >&2
+  else
+    read -r domain || true
+  fi
+  # The query log's names are lowercase, and the zones are matched exactly.
+  domain=${domain,,}
+  [[ $domain =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || {
+    echo "dns-top-domains: that is not a plain domain name" >&2
+    exit 1
+  }
+}
 
 # Each resolver's admin user is named after its host (hosts/<host>). The
 # password is read without echo and reaches curl as a config on a descriptor,
@@ -107,14 +123,16 @@ credentials() {
 # fetch <host>: one row per query, from the newest back, until the log or
 # --max runs out. The window it covered goes to stderr.
 fetch() {
-  local host=$1 ip url page oldest="" previous newest="" last="" read=0 n
-  ip=$(jq -r --arg h "$host" '.hosts[$h].ip' <<<"$net")
-  url="http://$ip:$port/control/querylog"
+  local host=$1 url page oldest="" previous newest="" last="" read=0 n status
+  url="https://adguard-$host.$domain/control/querylog"
   while :; do
     local args=(--get --data "limit=$pageSize")
     [[ -z $oldest ]] || args+=(--data-urlencode "older_than=$oldest")
-    page=$(curl -fsS --max-time 120 -K <(credentials "$host") "${args[@]}" "$url") || {
-      echo "dns-top-domains: $host did not answer at $url" >&2
+    # Silent, since curl's own errors name the URL, and so the domain. Its
+    # exit code says why: 6 is the name, 60 the certificate, 22 a refusal.
+    page=$(curl -fs --max-time 120 -K <(credentials "$host") "${args[@]}" "$url") || {
+      status=$?
+      echo "dns-top-domains: $host's AdGuard UI did not answer (curl exit $status)" >&2
       exit 1
     }
     jq -r --argjson net "$net" --argjson full "$full" --argjson exclude "$excludeJson" \
@@ -137,10 +155,15 @@ fetch() {
   echo "$host: $read queries, ${last:-none} to ${newest:-none}" >&2
 }
 
-for host in "${resolvers[@]}"; do
-  ask "$host"
-  fetch "$host"
-done |
+ask_domain
+# The entered domain is a zone, whether or not the window answered it.
+{
+  printf '(zone)\t%s\t0\n' "$domain"
+  for host in "${resolvers[@]}"; do
+    ask "$host"
+    fetch "$host"
+  done
+} |
   awk -F'\t' -v OFS='\t' '
     function ends(s, t) { return length(s) > length(t) && substr(s, length(s) - length(t) + 1) == t }
     $1 == "(zone)" { zone[$2]; next }

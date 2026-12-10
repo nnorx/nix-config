@@ -66,10 +66,6 @@ let
   # where modules/net-assertions.nix reads them on every host, and an assertion
   # below holds these rules to that list.
   forwardRules = {
-    adguard = {
-      match = "ip daddr ${nftSet resolverIps} tcp dport ${toString net.ports.adguardWeb} accept";
-      comment = "tunnel: adguard ui";
-    };
     ssh = {
       match = "ip daddr ${nftSet serverIps} tcp dport 22 accept";
       comment = "tunnel: ssh to the servers";

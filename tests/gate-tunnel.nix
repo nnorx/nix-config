@@ -37,7 +37,6 @@ let
       has = grant: builtins.elem grant vpn.grants.${peer};
     in
     map (ip: row "dns" ip 53 true) resolverIps
-    ++ map (ip: row "adguard" ip net.ports.adguardWeb (has "adguard")) resolverIps
     ++ map (ip: row "ssh" ip 22 (has "ssh")) (resolverIps ++ [ vpn.gateway ])
     # Not 53, which is redirected to the fleet resolvers on the tunnel.
     ++ [ (row "internet" publicResolver 443 (has "internet")) ]
