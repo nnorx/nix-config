@@ -272,7 +272,7 @@ class Run {
     if (s.phase === "refused") return;
     const result = resultPath(s.repo, s.ident);
     // Looked for by lstat, so a link that leads nowhere is seen, and refused.
-    const got = readAgentFile(result);
+    const got = readAgentFile(this.env.readAt, result);
     if (s.phase !== "running" && !got) return;
     let why: string | undefined;
     let refused = "";
@@ -349,7 +349,7 @@ class Run {
   async drafts(i: Issue, result: string, body: string, attach: string): Promise<void> {
     const dir = result.replace(/\.md$/, ".drafts");
     const handoff = `${dirname(dirname(result))}/linear-handoff`;
-    const t = takeDrafts(dir, handoff, i.identifier);
+    const t = takeDrafts(this.env.readAt, dir, handoff, i.identifier);
     const n = t.moved.length;
     const text = [`Drafts ready (${n})${n ? `, in \`${handoff}/\`` : ""}.`, "", body];
     if (n) text.push("", ...t.moved.map((m) => `- ${m.title} (\`${m.name}\`)`));

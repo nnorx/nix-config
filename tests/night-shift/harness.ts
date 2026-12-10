@@ -14,6 +14,8 @@
 // and the cases check them again on every change. NIGHT_SHIFT_SCRIPT and
 // NIGHT_SHIFT_TS name what is under test, by default this checkout's, so a
 // guard can be broken in a scratch copy to see its case fail.
+// NIGHT_SHIFT_READ_AT, which preflight sets, is the helper the dispatcher
+// reads agents' files through, built from pkgs/night-shift/read-at.nix.
 // NIGHT_SHIFT_TESTS_KEEP=1 keeps every case's directory and its log.jsonl.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -27,6 +29,9 @@ const root = resolve(here, "../..");
 export const script = resolve(process.env.NIGHT_SHIFT_SCRIPT ?? `${root}/pkgs/night-shift/night-shift.sh`);
 export const ts = resolve(process.env.NIGHT_SHIFT_TS ?? `${root}/pkgs/night-shift/src/main.ts`);
 const bash = process.env.NIGHT_SHIFT_BASH ?? "bash";
+export const readAt = process.env.NIGHT_SHIFT_READ_AT || (() => {
+  throw new Error("NIGHT_SHIFT_READ_AT is not set: run these through preflight, or set it to a build of pkgs/night-shift/read-at.nix");
+})();
 
 const work = mkdtempSync(join(tmpdir(), "night-shift-ts."));
 if (process.env.NIGHT_SHIFT_TESTS_KEEP) process.stderr.write(`night-shift tests: keeping ${work}\n`);
@@ -132,7 +137,7 @@ export class Case {
       PATH: path, HOME: `${this.dir}/home`, TMPDIR: `${this.dir}/tmp`, XDG_STATE_HOME: `${this.dir}/state`,
       GIT_CONFIG_GLOBAL: `${this.dir}/gitconfig`, GIT_CONFIG_NOSYSTEM: "1", NS_CASE: this.dir,
       NIGHT_SHIFT_KEY_FILE: `${this.dir}/key`, NIGHT_SHIFT_NTFY_FILE: `${this.dir}/ntfy`,
-      NIGHT_SHIFT_PROJECTS: `${this.dir}/projects`, NIGHT_SHIFT_TS: ts, NIGHT_SHIFT_POWER: `${this.dir}/power`,
+      NIGHT_SHIFT_PROJECTS: `${this.dir}/projects`, NIGHT_SHIFT_TS: ts, NIGHT_SHIFT_READ_AT: readAt, NIGHT_SHIFT_POWER: `${this.dir}/power`,
       NIGHT_SHIFT_MAX: "2", NIGHT_SHIFT_STALL_HOURS: "4", NIGHT_SHIFT_FAILED_RUNS: "3",
       NIGHT_SHIFT_LINEAR_URL: `http://127.0.0.1:${port}/${this.name}/graphql`,
       NIGHT_SHIFT_GITHUB_URL: `http://127.0.0.1:${port}/${this.name}/github`,

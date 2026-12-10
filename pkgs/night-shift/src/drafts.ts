@@ -466,7 +466,7 @@ export interface Taken {
  * lands is the bytes checked, written anew, so nothing the agent links to or
  * swaps in reaches `night-shift file`.
  */
-export function takeDrafts(dir: string, handoff: string, ident: string): Taken {
+export function takeDrafts(readAt: string, dir: string, handoff: string, ident: string): Taken {
   const taken: Taken = { moved: [], left: [] };
   const d = lstatSync(dir, { throwIfNoEntry: false });
   if (!d) return taken;
@@ -481,7 +481,7 @@ export function takeDrafts(dir: string, handoff: string, ident: string): Taken {
       left("a draft's name is letters, digits, `.`, `_` and `-`, ending in `.md`");
       continue;
     }
-    const got = readAgentBytes(`${dir}/${name}`);
+    const got = readAgentBytes(readAt, `${dir}/${name}`);
     if (!got) continue;
     if ("refused" in got) {
       left("not a regular file");

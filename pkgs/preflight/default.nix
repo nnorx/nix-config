@@ -2,6 +2,7 @@
 # scripts/preflight.sh.
 {
   stdenv,
+  callPackage,
   writeShellApplication,
   importNpmLock,
   git,
@@ -53,6 +54,7 @@ writeShellApplication {
     PREFLIGHT_OUTPUTS = "${../../scripts/preflight-outputs.nix}";
     PREFLIGHT_BRIEF = "${../../scripts/preflight-brief.jq}";
     NIGHT_SHIFT_TYPES = "${nightShiftModules}/node_modules/@types";
+    NIGHT_SHIFT_READ_AT = "${callPackage ../night-shift/read-at.nix { }}/bin/night-shift-read-at";
   };
   text = builtins.readFile ../../scripts/preflight.sh;
 }
