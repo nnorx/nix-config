@@ -1,0 +1,56 @@
+name: Ratchets
+
+# Lowers the ratchets' caps (scripts/ratchets.json) to main's measure, in one
+# pull request, so changes leave lower caps alone and never conflict over the
+# file. Each run rebuilds the branch from main, so a raise merged since never
+# leaves it conflicting, and closes the pull request if main is at its caps.
+
+on:
+  schedule:
+    - cron: "0 12 * * 3" # Wednesdays 12:00 UTC, after the lock bump and image check
+  workflow_dispatch:
+
+# See update-flake.yml: this job holds the flake-update token.
+env:
+  OTEL_SDK_DISABLED: "true"
+
+jobs:
+  tighten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The flake-update token pushes the branch and opens the pull request, so
+    # that `check` and `flake-check` run on it, as they do not for one opened
+    # with the job's own token.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          # Full history: Determinate Nix refuses a shallow clone as a
+          # git+file flake, and ratchets.sh evaluates the hosts as one.
+          fetch-depth: 0
+          # create-pull-request sets up its own token to push: none kept.
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # main @ 2026-09-09
+        with:
+          diagnostic-endpoint: ""
+      # The moved lines go in the pull request's body, outside the tree.
+      - run: |
+          nix shell --inputs-from . nixpkgs#jq --command bash scripts/ratchets.sh --tighten
+          {
+            echo "Lowers each cap that main's measure is below, from \`scripts/ratchets.sh --tighten\`:"
+            echo
+            echo '```diff'
+            git diff --unified=0 scripts/ratchets.json | grep '^[-+] '
+            echo '```'
+          } >"$RUNNER_TEMP/body.md"
+      - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        with:
+          token: ${{ secrets.FLAKE_UPDATE_TOKEN }}
+          branch: ratchets-tighten
+          delete-branch: true
+          add-paths: scripts/ratchets.json
+          commit-message: "ratchets: caps lowered to main's measure"
+          title: "ratchets: caps lowered to main's measure"
+          body-path: ${{ runner.temp }}/body.md

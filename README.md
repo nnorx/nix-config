@@ -374,6 +374,7 @@ has them, and what to do when one fires.
 | `cache-vm-tests.yml` | push to `main` | Builds every VM test and pushes the results to Cachix, for `vm-tests` to copy. Separate from `cache.yml`, so a flaky test cannot turn the Pis' cache run red |
 | `update-flake.yml` | Mondays 12:00 UTC | Opens a PR bumping `flake.lock` |
 | `image-updates.yml` | Tuesdays 12:00 UTC | Keeps an `images` issue open while a pinned container image is behind its registry |
+| `ratchets.yml` | Wednesdays 12:00 UTC | Opens a PR lowering `scripts/ratchets.json`'s caps to main's measure |
 
 **Run `nix run .#preflight` before pushing.** It is what `check.yml` runs, and
 ends on a verdict per change: `routine`, `review`, or `be there`, for a change

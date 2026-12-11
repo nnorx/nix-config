@@ -72,7 +72,7 @@ What the backups carry, the Wi-Fi PSKs first, changes at its source.
 |---|---|---|---|---|---|---|
 | `CACHIX_AUTH_TOKEN`, Actions secret (`cache.yml`, `cache-vm-tests.yml`) | Pushing to the `nnorx-nix-config` cache | Cachix's settings | Actions secrets | New token, replace the secret | Mint another; Pi upgrades fail when main's closure is not cached | Revoke it on Cachix |
 | The cache's signing key | Signing the cache's paths, trusted via `nixConfig` (`modules/baseline.nix`) | Cachix, which holds it | Cachix | A new cache and public key | Cachix's to lose | A new cache |
-| `FLAKE_UPDATE_TOKEN`, Actions secret (`update-flake.yml`) | Opens the weekly `flake.lock` pull request | GitHub's settings | Actions secrets | New token, replace the secret | Weekly bumps stop | Revoke it in GitHub's settings |
+| `FLAKE_UPDATE_TOKEN`, Actions secret (`update-flake.yml`, `ratchets.yml`) | Opens the weekly `flake.lock` and ratchets pull requests | GitHub's settings | Actions secrets | New token, replace the secret | Weekly bumps and cap cuts stop | Revoke it in GitHub's settings |
 | gh's token, per signed-in machine | GitHub as Nick | `gh auth login` | gh's config or the keyring, hidden from commands | `gh auth login`, then revoke the old one in GitHub (logout only forgets it) | Sign in again | Revoke it, end web sessions |
 | `linear-api-key` (forge) | The night shift's dispatcher, in its scoped teams | Linear's security settings | `secrets/forge.yaml`, read outside the sandbox | night-shift.md, "On forge" | Mint another | Revoke it in Linear |
 | The Mac's Linear key | Work mode's issues | Linear's settings | The login keychain, `night-shift-linear` | night-shift.md, "Setting it up on the Mac" | Mint another | Revoke it in Linear |

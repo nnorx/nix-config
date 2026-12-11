@@ -56,3 +56,31 @@ grep -q 'no cap: *second/demo.service' "$work/out" || {
   exit 1
 }
 check "{\"stand-in/demo.service\": $score, \"second/demo.service\": $score}" 0
+
+# --base: one whose README.md is cut to its first line shows that many more
+# words than HEAD as the base, at a cap's either side, whose status it keeps.
+readme=$(git show HEAD:README.md)
+cut=$(($(wc -w <<<"$readme") - $(head -n 1 <<<"$readme" | wc -w)))
+blob=$(head -n 1 <<<"$readme" | git hash-object -w --stdin)
+short=$(git ls-tree HEAD | awk -F '\t' -v OFS='\t' -v b="$blob" '$2 == "README.md" { sub(/[0-9a-f]+$/, b, $1) } 1' | git mktree)
+since() {
+  local status=0
+  "$BASH" scripts/ratchets.sh --base "$1" >"$work/out" 2>&1 || status=$?
+  if [[ $status != "$2" ]]; then
+    cat "$work/out" >&2
+    echo "FAIL --base $1: ended $status, not $2" >&2
+    exit 1
+  fi
+  sed -n 's/^.*prose (words): .*, \([-+]*[0-9]*\) on the base$/\1/p' "$work/out"
+}
+for cap in 1e9 0; do
+  want=$([[ $cap == 0 ]] && echo 1 || echo 0)
+  jq -n --argjson p "$cap" '{prose: $p, comments: {nix: 100, sh: 100}, shell: {default: 1e9, allow: {}}}' >"$RATCHETS_CAPS"
+  on_head=$(since HEAD "$want")
+  short_by=$(since "$short" "$want")
+  if [[ -z $on_head || $((short_by - on_head)) != "$cut" ]]; then
+    echo "FAIL --base, prose cap $cap: $short_by on the cut base and $on_head on HEAD differ by other than $cut"
+    exit 1
+  fi
+  echo "ok   --base, prose cap $cap: $short_by on the cut base, $on_head on HEAD, ended $want"
+done

@@ -212,7 +212,7 @@ eval_base() {
 # Past a cap the run fails, but after formatting, so the step leaves its status.
 ratchets() {
   step "ratchets"
-  RATCHETS_UNITS=$work/units.json "$BASH" scripts/ratchets.sh ${head:+--rev "$head"} ||
+  RATCHETS_UNITS=$work/units.json "$BASH" scripts/ratchets.sh ${head:+--rev "$head"} --base "$base" ||
     echo "$?" >"$work/ratchets.status"
 }
 
