@@ -20,9 +20,11 @@
     repoDir = "unifi";
     commitSubject = "unifi: controller state";
 
-    # The controller's config volume is 0750 and owned by the host user (see
-    # modules/unifi.nix), so root is not what needs to read it.
+    # The controller's files are `unifi`'s (modules/unifi.nix). Root copies the
+    # chosen one to the host user, which holds the deploy key, as for Home
+    # Assistant's.
     user = hostname;
+    stage = true;
 
     # Ordering against the controller is a soft dependency. Its schedule runs
     # in UTC whatever the container's TZ says, so "12:30 AM" in its UI is the

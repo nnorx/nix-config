@@ -3,7 +3,7 @@
 # which names. Outside the fleet's resolvers on purpose: core5 runs the
 # metrics stack that watches them and alerts when they fail, so asking them
 # would make monitoring depend on what it monitors. tests/core5-dns.nix runs
-# it, the UniFi containers' lookups included, in VMs.
+# it in VMs, and tests/unifi-podman.nix the UniFi containers' lookups.
 { net, ... }:
 {
   services.resolved.enable = true;

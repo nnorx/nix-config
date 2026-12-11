@@ -69,6 +69,7 @@ let
             lib.types.submodule (
               { name, config, ... }:
               {
+                freeformType = lib.types.attrsOf lib.types.anything;
                 options.content = lib.mkOption { type = lib.types.str; };
                 options.path = lib.mkOption {
                   type = lib.types.str;
@@ -89,16 +90,11 @@ let
       modules = [
         "${nixpkgs}/nixos/modules/virtualisation/qemu-vm.nix"
         sopsStub
-        ../modules/docker.nix
         ../modules/unifi.nix
         {
           system.stateVersion = core5.system.stateVersion;
           networking.hostName = "unifi-drill";
           time.timeZone = core5.time.timeZone;
-          users.users.${hostname} = {
-            isNormalUser = true;
-            inherit (core5.users.users.${hostname}) uid group;
-          };
 
           # QEMU's guest address, and core5's, which the module publishes the
           # devices' ports on. QEMU forwards only to the first, so the UI is
@@ -118,7 +114,7 @@ let
             ];
             firewall.interfaces.eth0.allowedTCPPorts = [ ui ];
           };
-          systemd.services.docker-unifi = {
+          systemd.services.podman-unifi-db = {
             after = [ "network-addresses-eth0.service" ];
             requires = [ "network-addresses-eth0.service" ];
           };
