@@ -116,15 +116,13 @@ journal has the rest.
   agent's result. A session reviewing the branch cannot reach Linear, so point
   it there to check the work against the task. Nothing publishes it.
 - **Merged:** after you merge a handoff's PR, the next run moves the issue to
-  the team's completed state, with a comment naming the PR, and cleans up:
-  the agent's worktree, its branch and the branch's section in
-  `.git/config`, its sessions, and the issue's state file, issue text and old
-  results.
-  The worktree goes only if the branch's tip is the PR's merged head, nothing
-  in it is uncommitted bar the sandbox's empty read-only placeholders, and no
-  session there is working.
-  Otherwise it all stays and the comment says why. Nothing is pushed,
-  since you did the merge.
+  the team's completed state, with a comment naming the PR, and removes the
+  agent's worktree, its branch and its `.git/config` section, its sessions,
+  and the issue's state file, issue text and old results. The worktree goes
+  only if the branch's tip is the PR's merged head, nothing in it is
+  uncommitted bar the sandbox's empty read-only placeholders, and no session
+  there is working; otherwise it all stays and the comment says why.
+  Nothing is pushed.
 - **Done or canceled** by your hand, issues are forgotten, along with their
   issue text and old results in `.git/night-shift/`. Their worktrees are left
   for `claude rm` or the git cleanup.

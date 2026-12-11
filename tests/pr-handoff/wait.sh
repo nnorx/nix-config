@@ -24,7 +24,7 @@ t_wait_merge() {
   expect_out "#1: 1 passed, 1 pending, 0 failed · ci / build"
   expect_out "#1: 2 passed, 0 pending, 0 failed"
   expect_out "Squash-merge #1 into main and delete topic?"
-  grep -qF "gh pr merge 1 --squash --delete-branch --match-head-commit $tip --subject topic: a change (#1) --body-file " "$c/log" ||
+  grep -qF "gh pr merge 1 --repo github.invalid/o/r --squash --delete-branch --match-head-commit $tip --subject topic: a change (#1) --body-file " "$c/log" ||
     fail "gh pr merge not called with the published head and the numbered subject"
   [[ ! -e $hand/topic.md && ! -e $hand/topic.squash.md ]] || fail "the handoffs were kept"
 }

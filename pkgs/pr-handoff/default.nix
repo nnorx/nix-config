@@ -11,7 +11,8 @@
   nodejs_24,
 }:
 let
-  # Rooted at pkgs/, for the color and framing it shares with night-shift.
+  # Rooted at pkgs/, for what it shares with night-shift: color and framing,
+  # and what a sandbox placeholder is.
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -19,6 +20,7 @@ let
       ./src
       ../night-shift/package.json
       ../night-shift/src/style.ts
+      ../night-shift/src/placeholder.ts
     ];
   };
 in

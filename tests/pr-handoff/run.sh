@@ -43,9 +43,10 @@ git -C "$work/seed" commit --quiet --allow-empty -m base
 git -C "$work/seed" push --quiet origin main main:other
 base=$(git -C "$work/seed" rev-parse HEAD)
 
-c="" co="" origin="" hand="" status=0
+c="" co="" origin="" hand="" from="" status=0
 begin() {
   c=$work/$1
+  from=""
   co=$c/checkout
   origin=$c/origin.git
   mkdir -p "$c"
@@ -66,9 +67,10 @@ commit() {
   git -C "$co" commit --quiet -m "${2:-change $1}"
 }
 
+# run [args]: the script, from $from if a case sets it, else the checkout.
 run() {
   status=0
-  (cd "$co" && PH=$c PR_HANDOFF_TTY=$c/answers PR_HANDOFF_POLL_MS=1 PATH=$bin:$PATH \
+  (cd "${from:-$co}" && PH=$c PR_HANDOFF_TTY=$c/answers PR_HANDOFF_POLL_MS=1 PATH=$bin:$PATH \
     node "$script" "$@") >"$c/out" 2>&1 || status=$?
 }
 
@@ -241,6 +243,13 @@ case_ publish t_publish
 case_ body-framed t_body_framed
 case_ merge t_merge
 case_ merge-ff t_merge_ff
+case_ merge-wt t_merge_wt
+case_ merge-wt-placeholders t_merge_wt_placeholders
+case_ merge-wt-moved t_merge_wt_moved
+case_ merge-wt-moves t_merge_wt_moves
+case_ merge-wt-tracked t_merge_wt_tracked
+case_ merge-wt-untracked t_merge_wt_untracked
+case_ phm t_phm
 case_ unfinished-answer t_unfinished_answer
 case_ empty-handoff t_empty_handoff
 case_ empty-title t_empty_title

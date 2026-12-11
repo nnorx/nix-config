@@ -432,8 +432,8 @@ Run `direnv allow` once in a fresh clone.
 | `ngc` | Garbage collect, 30+ days |
 | `nix run .#preflight` | What CI runs: format, check, evaluate everything, report what changed |
 | `nix fmt` | Format alone |
-| `pr-handoff` / `pr-handoff merge <N>` | Publish or squash-merge a PR that Claude prepared, after showing what it will send. Answer `d` at its prompt to page through the full diff first, or `g` to open it in GitLens |
-| `ph` / `phm <N>` | Short for `pr-handoff` and `pr-handoff merge <N>` |
+| `pr-handoff` / `pr-handoff merge <N>` | Publish or squash-merge a PR that Claude prepared, after showing what it will send. At its prompt, `d` pages the diff and `g` opens GitLens. A merge removes the branch and, when safe, its worktree |
+| `ph` / `phm <N>` | The same, ending in the main checkout if the worktree went |
 | `phd` / `phds` | What the current branch changes since it left the default branch, in full or as a file list: what its PR will show |
 | `phg [<base>]` | The same change opened in GitLens, in the VS Code window already open, so you can move between files; against `<base>` for a stacked branch |
 | `wt [query]` | Pick a branch with fzf and go where it lives: cd to its worktree if it has one, else switch the main checkout to it; repos under `WT_ROOTS` (default `~/projects`) and the current one; a query that matches one jumps straight there (dev hosts) |

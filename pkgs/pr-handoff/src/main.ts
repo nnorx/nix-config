@@ -8,13 +8,15 @@ import { die, Exit, Fatal, maybe, must, mustShow, onPath, page, say, shown, tryR
 import { bold, dim, rule, yellow } from "../../night-shift/src/style.ts";
 import { checkCommits, type Flag, type Handoff, lfsconfigMoved, plain, readHandoff, show, showChecks, showFlags, watched } from "./review.ts";
 import { waitForChecks } from "./wait.ts";
+import { placeholder } from "../../night-shift/src/placeholder.ts";
 
 const USAGE = `usage: pr-handoff [--base <branch>] [--force-with-lease]
            push this branch and open its PR, or update the open one
            and, with its squash message ready, offer to wait for checks and merge
        pr-handoff merge <number>
-           squash-merge a PR with its prepared message, delete the branch,
-           and fast-forward the checkout that has its base out
+           squash-merge a PR with its prepared message, delete the branch
+           and the worktree it is out in, and fast-forward the checkout
+           that has its base out
        pr-handoff gitlens [<base>]
            open what this branch adds since it left <base>, the default
            branch unless given, in GitLens
@@ -256,12 +258,15 @@ async function publish(dir: string, args: string[]): Promise<void> {
 async function merge(dir: string, args: string[]): Promise<void> {
   const n = args[0];
   if (args.length !== 1 || !/^[0-9]+$/.test(n!)) throw new Usage();
-  const info = must("gh", "pr", "view", n!, "--json", "state,headRefName,baseRefName,headRefOid",
-    "-q", '"\\(.state) \\(.headRefName) \\(.baseRefName) \\(.headRefOid)"');
-  const [state = "", branch = "", base = "", tip = ""] = info.trim().split(/\s+/);
+  const info = must("gh", "pr", "view", n!, "--json", "state,headRefName,baseRefName,headRefOid,url",
+    "-q", '"\\(.state) \\(.headRefName) \\(.baseRefName) \\(.headRefOid) \\(.url)"');
+  const [state = "", branch = "", base = "", tip = "", url = ""] = info.trim().split(/\s+/);
   if (state !== "OPEN") die(`#${n} is ${state}`);
+  const repo = new RegExp(`^https://([^/]+/[^/]+/[^/]+)/pull/${n}$`).exec(url)?.[1] ?? die(`GitHub gave #${n} no usable URL`);
   const h = readHandoff(dir, `${dir}/${branch}.squash.md`);
   if (!h.head.endsWith(`(#${n})`)) h.head = `${h.head} (#${n})`;
+  const named = leftover(branch, tip);
+  const removes = named.tree && !named.keep ? named.tree : undefined;
 
   say();
   say(rule(`Squash-merge #${n} · ${branch} → ${base}`));
@@ -271,14 +276,20 @@ async function merge(dir: string, args: string[]): Promise<void> {
   showFlags(flags);
   say();
   // GitHub's diff of the PR, which is what merges, whatever is checked out here.
-  if (!(await confirm(`Squash-merge #${n} into ${base} and delete ${branch}?`, base, tip, ["gh", "pr", "diff", n!]))) {
+  const question = removes
+    ? `Squash-merge #${n} into ${base}, delete ${branch} and remove ${removes}?`
+    : `Squash-merge #${n} into ${base} and delete ${branch}?`;
+  if (!(await confirm(question, base, tip, ["gh", "pr", "diff", n!]))) {
     die("nothing merged");
   }
 
   // Only the head read above, which the review was of. Merging deploys the
   // Pis that night, so a push to the branch since then must not ride along.
+  // --repo turns off gh's own local delete, which tidy does instead: gh
+  // removes a worktree it is not run from unchecked, and fails the run when
+  // its delete does, before it deletes the remote branch.
   const merged = withBody(h, (body) =>
-    shown("gh", "pr", "merge", n!, "--squash", "--delete-branch", "--match-head-commit", tip,
+    shown("gh", "pr", "merge", n!, "--repo", repo, "--squash", "--delete-branch", "--match-head-commit", tip,
       "--subject", h.head, "--body-file", body) === 0);
   if (!merged) {
     const now = maybe("gh", "pr", "view", n!, "--json", "headRefOid", "-q", ".headRefOid") || tip;
@@ -290,7 +301,110 @@ async function merge(dir: string, args: string[]): Promise<void> {
   }
   rmSync(`${dir}/${branch}.md`, { force: true });
   rmSync(`${dir}/${branch}.squash.md`, { force: true });
+  tidy(branch, tip, removes);
   fastForward(base);
+}
+
+/** A worktree as `git worktree list --porcelain` has it. */
+interface Tree {
+  path: string;
+  head: string;
+  branch: string;
+  flags: string[];
+}
+
+function worktrees(): Tree[] {
+  return (maybe("git", "worktree", "list", "--porcelain") ?? "").split("\n\n").filter(Boolean).map((b) => {
+    const lines = b.split("\n");
+    const field = (k: string) => lines.find((l) => l.startsWith(`${k} `))?.slice(k.length + 1) ?? "";
+    return { path: field("worktree"), head: field("HEAD"), branch: field("branch"), flags: lines.map((l) => l.split(" ")[0]!) };
+  });
+}
+
+/** Where the merged branch is left, and whether it goes with the merge. */
+interface Leftover {
+  /** The main checkout, which git runs from once the worktree is gone. */
+  main: string;
+  /** The linked worktree with the branch out. */
+  tree?: string;
+  /** Why the worktree and branch stay, or "" when they go. */
+  keep: string;
+  /** Only placeholders are uncommitted, which --force removes. */
+  force: boolean;
+  /** git's record of a worktree whose directory is gone. */
+  prune: boolean;
+}
+
+/**
+ * A worktree goes only if it is linked, still on branch at the merged tip,
+ * and has nothing uncommitted but the sandbox's placeholders. Ignored files
+ * go with it, as with git worktree remove.
+ */
+function leftover(branch: string, tip: string): Leftover {
+  const trees = worktrees();
+  const l: Leftover = { main: trees[0]?.path ?? "", keep: "", force: false, prune: false };
+  const t = trees.find((x) => x.branch === `refs/heads/${branch}`);
+  if (!t) return l;
+  if (t.flags.includes("prunable")) return { ...l, prune: true };
+  if (/[\x00-\x1f\x7f-\x9f]/.test(t.path)) return { ...l, keep: "the path of its worktree has a control character." };
+  l.tree = t.path;
+  if (t === trees[0]) return { ...l, tree: undefined, keep: "it is checked out in the main checkout." };
+  if (t.flags.includes("locked")) return { ...l, keep: "its worktree is locked." };
+  if (t.head !== tip) return { ...l, keep: `it is at ${short(t.head)}, and the PR merged ${short(tip)}.` };
+  // Paths quoted whatever the repo's config says, so none reaches the
+  // terminal raw, and no fsmonitor command run: agents write that config.
+  const st = tryRun("git", ["-c", "core.quotePath=true", "-c", "core.fsmonitor=false", "-C", t.path, "status", "--porcelain", "--untracked-files=all"]);
+  const dirty: string[] = [];
+  for (const x of st.stdout.toString("utf8").split("\n").filter(Boolean)) {
+    if (x.startsWith("?? ") && placeholder(`${t.path}/${x.slice(3)}`)) l.force = true;
+    else dirty.push(x.slice(3));
+  }
+  if (st.status !== 0) return { ...l, keep: "git could not read its status." };
+  if (dirty.length) return { ...l, keep: `it has changes not committed: ${dirty.slice(0, 3).join(", ")}${dirty.length > 3 ? ", ..." : ""}` };
+  return l;
+}
+
+/**
+ * The merged branch and its worktree removed, as leftover allows, once more
+ * after the merge. A worktree goes only if it is the one the prompt named.
+ * The merge has already happened, so a failure is reported, not fatal.
+ */
+function tidy(branch: string, tip: string, named: string | undefined): void {
+  const l = leftover(branch, tip);
+  if (!l.keep && l.tree && l.tree !== named) l.keep = "the prompt did not name its worktree.";
+  const ref = `refs/heads/${branch}`;
+  const at = maybe("git", "rev-parse", "--verify", "--quiet", ref);
+  if (!l.keep && at && at !== tip) l.keep = `it is at ${short(at)}, and the PR merged ${short(tip)}.`;
+  if (l.keep) {
+    if (!at) return;
+    say(yellow(`Kept ${l.tree ?? branch}, since ${l.keep}`));
+    say(dim(`  ${l.tree ? `git worktree remove ${l.tree} && ` : ""}git branch -D ${branch}`));
+    return;
+  }
+  if (l.tree) {
+    if (shown("git", "-C", l.main, "worktree", "remove", ...(l.force ? ["--force"] : []), l.tree) !== 0) {
+      say(yellow(`${l.tree} was not removed, so ${branch} stays.`));
+      return;
+    }
+    say(`Removed ${l.tree}`);
+    // The shell's directory, maybe, and so this process's.
+    process.chdir(l.main);
+  } else if (l.prune) {
+    shown("git", "worktree", "prune");
+  }
+  if (!at) return;
+  // Only from the tip, so nothing committed since the check goes with it.
+  if (shown("git", "update-ref", "-d", ref, tip) !== 0) {
+    say(yellow(`${branch} was not deleted; git branch -D ${branch} does it.`));
+    return;
+  }
+  const section = `branch.${branch}`;
+  const escaped = section.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (maybe("git", "config", "--get-regexp", `^${escaped}\\.`) && shown("git", "config", "--remove-section", section) !== 0) {
+    say(yellow(`Deleted ${branch}, but not its config; git config --remove-section ${section} does it.`));
+    return;
+  }
+  say(`Deleted ${branch}`);
 }
 
 /**

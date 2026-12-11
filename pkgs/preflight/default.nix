@@ -17,6 +17,7 @@
   flock,
   nodejs_24,
   typescript,
+  zsh,
 }:
 let
   # @types/node for the night shift's TypeScript, from its package-lock.json.
@@ -48,6 +49,8 @@ writeShellApplication {
     (if stdenv.hostPlatform.isLinux then util-linux else flock)
     nodejs_24
     typescript
+    # pr-handoff's tests source ph and phm in zsh as well as bash.
+    zsh
   ];
   runtimeEnv = {
     PREFLIGHT_EVAL = "${../../scripts/preflight-eval.nix}";
