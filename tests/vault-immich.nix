@@ -15,7 +15,10 @@
   nodes.vault =
     { lib, pkgs, ... }:
     {
-      imports = [ ../hosts/vault/immich.nix ];
+      imports = [
+        ../hosts/vault/immich.nix
+        ../hosts/vault/library-journal.nix
+      ];
       # modules/alerts.nix, which needs the hosts' secrets, as far as the
       # module sets it.
       options.fleetAlerts = lib.mkOption {
