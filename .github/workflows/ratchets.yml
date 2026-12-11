@@ -35,14 +35,15 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # main @ 2026-09-09
         with:
           diagnostic-endpoint: ""
-      # The moved lines go in the pull request's body, outside the tree.
+      # The moved lines go in the pull request's body, outside the tree. With
+      # none, the step must still pass, so the next one closes the request.
       - run: |
           nix shell --inputs-from . nixpkgs#jq --command bash scripts/ratchets.sh --tighten
           {
             echo "Lowers each cap that main's measure is below, from \`scripts/ratchets.sh --tighten\`:"
             echo
             echo '```diff'
-            git diff --unified=0 scripts/ratchets.json | grep '^[-+] '
+            git diff --unified=0 scripts/ratchets.json | grep '^[-+] ' || true
             echo '```'
           } >"$RUNNER_TEMP/body.md"
       - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
