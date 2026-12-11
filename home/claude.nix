@@ -137,6 +137,8 @@ let
           "api.github.com"
           "codeload.github.com"
           "channels.nixos.org"
+          # Where channels.nixos.org redirects, and what a lock then pins.
+          "releases.nixos.org"
           "nnorx-nix-config.cachix.org"
         ];
         allowAllUnixSockets = true;
