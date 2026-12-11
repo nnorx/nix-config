@@ -257,7 +257,6 @@ in
         ]:
             assert f"unifi:unifi /var/lib/unifi/{path}\n" in out, path
         assert core5.succeed("find /var/lib/unifi/db /var/lib/unifi/config ! -user unifi") == ""
-        assert core5.succeed("cat /var/lib/unifi/config/data/system.properties") == f"system_ip={ip}\n"
 
         for name in ["unifi-db", "unifi"]:
             pids = podman(f"top {name} hpid").split()[1:]
@@ -271,6 +270,22 @@ in
         for comm in ["conmon", "passt"]:
             owners = {l.split()[0] for l in procs.splitlines() if l.split()[1].startswith(comm)}
             assert owners == {"unifi"}, (comm, owners)
+
+    with subtest("a fresh volume's system.properties names the database, once across restarts"):
+        at = "unifi:stand-in@127.0.0.1:27017"
+        opts = "tls=false&authSource=unifi"
+        props = (
+            "db.mongo.local=false\n"
+            f"db.mongo.uri=mongodb://{at}/unifi?{opts}\n"
+            f"statdb.mongo.uri=mongodb://{at}/unifi_stat?{opts}\n"
+            "unifi.db.name=unifi\n"
+            f"system_ip={ip}\n"
+        )
+        cat = "cat /var/lib/unifi/config/data/system.properties"
+        assert core5.succeed(cat) == props
+        core5.succeed("systemctl restart podman-unifi")
+        core5.wait_for_unit("podman-unifi.service")
+        assert core5.succeed(cat) == props
 
     with subtest("the device reaches inform and STUN with its own source, and not the UI"):
         assert ask(device, "tcp", ip, ${toString p.unifiInform}) == device_ip

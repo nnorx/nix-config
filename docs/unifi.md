@@ -57,8 +57,8 @@ controller's own database:
 2. Settings > System > Backups: set a schedule. See
    [the automated copy](#the-automated-copy) for what its interval costs.
 
-The inform host is not a third: `modules/unifi.nix` seeds `system_ip`
-before every start, without which adoption loops on the container's address.
+The inform host is not a third: `modules/unifi.nix` seeds `system_ip`, and
+the database settings when missing, before every start.
 
 ## Backups
 

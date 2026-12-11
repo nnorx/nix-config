@@ -39,6 +39,16 @@ let
   id = 900;
   inner = toString 999;
 
+  # The controller's database, as its environment and system.properties both
+  # name it.
+  mongo = {
+    user = "unifi";
+    db = "unifi";
+    host = "127.0.0.1";
+    port = "27017";
+  };
+  dbEnv = config.sops.templates."unifi-db.env";
+
   # The address devices are told to report to.
   #
   # Without this the controller advertises an address it picks in its own
@@ -50,8 +60,12 @@ let
   # rather than configuration, and clearing that volume silently reintroduces
   # the bug. Seeding it before every start makes it survive a wipe. The address
   # comes from lib/net.nix, so it follows the host when the Pis renumber.
-  seedInformHost = pkgs.writeShellApplication {
-    name = "unifi-seed-inform-host";
+  #
+  # The image writes its database settings only when the file is missing,
+  # which this makes it never be, so they are written here too. Without them
+  # the controller looks for a MongoDB of its own, which the image lacks.
+  seedProperties = pkgs.writeShellApplication {
+    name = "unifi-seed-properties";
     runtimeInputs = with pkgs; [
       coreutils
       gnugrep
@@ -63,6 +77,17 @@ let
 
       mkdir -p "$(dirname "$props")"
       touch "$props"
+
+      if ! grep -q '^db\.mongo\.uri=' "$props"; then
+        pass=$(sed -n 's/^MONGO_PASS=//p' ${dbEnv.path})
+        at="${mongo.user}:$pass@${mongo.host}:${mongo.port}"
+        opts="tls=false&authSource=${mongo.db}"
+        printf '%s\n' \
+          "db.mongo.local=false" \
+          "db.mongo.uri=mongodb://$at/${mongo.db}?$opts" \
+          "statdb.mongo.uri=mongodb://$at/${mongo.db}_stat?$opts" \
+          "unifi.db.name=${mongo.db}" >>"$props"
+      fi
 
       if grep -q "^system_ip=" "$props"; then
         sed -i "s|^system_ip=.*|$want|" "$props"
@@ -103,9 +128,9 @@ in
   sops.templates."unifi-db.env" = {
     owner = "unifi";
     content = ''
-      MONGO_USER=unifi
+      MONGO_USER=${mongo.user}
       MONGO_PASS=${config.sops.placeholder.unifi-mongo-password}
-      MONGO_DBNAME=unifi
+      MONGO_DBNAME=${mongo.db}
     '';
   };
 
@@ -207,11 +232,11 @@ in
           PUID = inner;
           PGID = inner;
           TZ = config.time.timeZone;
-          MONGO_HOST = "127.0.0.1";
-          MONGO_PORT = "27017";
+          MONGO_HOST = mongo.host;
+          MONGO_PORT = mongo.port;
           # The database the credential was created in, which is the
           # application's own rather than `admin`.
-          MONGO_AUTHSOURCE = "unifi";
+          MONGO_AUTHSOURCE = mongo.db;
         };
         environmentFiles = [ config.sops.templates."unifi-db.env".path ];
         volumes = [ "${stateDir}/config:/config" ];
@@ -231,5 +256,5 @@ in
 
   # As `unifi`, so the file stays the controller's: one owned by host root
   # shows as `nobody` inside, and container root cannot chown it.
-  systemd.services.podman-unifi.serviceConfig.ExecStartPre = [ (lib.getExe seedInformHost) ];
+  systemd.services.podman-unifi.serviceConfig.ExecStartPre = [ (lib.getExe seedProperties) ];
 }
