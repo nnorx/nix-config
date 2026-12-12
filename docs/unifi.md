@@ -246,20 +246,20 @@ cleared, which is why this needs a deliberate order rather than an attempt.
 
 **A reset device needs a pool to come back on, and there is not one by
 default.** `servers` deliberately carries no DHCP pool, for the reasons in
-[network.md](network.md). So step 0 is putting one back, temporarily: add to the
-`servers` segment in `lib/net.nix`, deploy gate, and remove it again afterwards.
+[network.md](network.md). So step 0 is merging one back, temporarily, in
+`lib/net.nix`:
 
 ```nix
       pool = {
         first = "192.168.20.100";
-        last = "192.168.20.150";
+        last = "192.168.20.100";
       };
 ```
 
 Without it a factory-defaulted UniFi device gets no lease and falls back to its
-built-in `192.168.1.20`, which gate does not address. Leaving the pool in place
-permanently trades a rare bootstrap problem for a constant one on every client
-VLAN, which is the wrong way round.
+built-in `192.168.1.20`, which gate does not address. With it, Kea also answers
+the client VLANs' requests on `lan0`. So the pool is one address, which the
+device holds, and gate starts with it only once the Wi-Fi is down.
 
 Then:
 
@@ -274,8 +274,7 @@ Then:
    the clock: white means it worked, blue means it did not.** A short press only
    reboots, and the two are easy to confuse because both make the device drop
    and return.
-2. Nothing to do on gate. `servers` is the untagged native VLAN and a
-   factory-default switch tags nothing, so the two already agree.
+2. Once the SSIDs are gone, deploy gate with the pool, wired to its `lan1`.
 3. Adopt the switch in the controller. Discovery is L2 and everything shares a
    VLAN at this point, so it should appear on its own.
 4. **Change no native network on any port.** Add only the client VLANs,
@@ -283,7 +282,8 @@ Then:
    Everything else stays on the factory default. Setting a port's native network
    to the `servers` network object splits its traffic onto VLAN 20, away from
    the switch's own management and every port still on the default.
-5. Set the statics: switch `.2`, AP `.3`. Then remove the transitional pool.
+5. Remove the pool and deploy gate, then set the statics: switch `.2`, AP `.3`.
+   Set earlier, they free the pool's address for a Wi-Fi client.
 
 ### While working
 

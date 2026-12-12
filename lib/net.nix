@@ -35,12 +35,6 @@
       subnet = "192.168.20.0/24";
       gateway = "192.168.20.1";
       prefixLength = 24;
-      # While a reset UniFi device is adopted (docs/unifi.md). One address:
-      # the device takes it, and a full pool answers nothing else on lan0.
-      pool = {
-        first = "192.168.20.100";
-        last = "192.168.20.100";
-      };
 
       # Never in `exitSegments`: it carries what recovery needs, which must
       # never wait on the provider. modules/net-assertions.nix reads `exit`.
