@@ -263,12 +263,9 @@ device holds, and gate starts with it only once the Wi-Fi is down.
 
 Then:
 
-1. **Forget the device in the controller first**, then factory reset the switch.
-   Order matters, and this is the step that was missed: two resets in a row
-   appeared to fail because the controller still held the device record and
-   auto-re-adopted within seconds, pushing the same broken saved config back
-   every time. Forgetting deletes the saved config so the reset has something to
-   stick to.
+1. **Remove the device in the controller first**, then factory reset it. A
+   device the controller still knows is re-adopted within seconds with its
+   saved config, which removing deletes.
 
    Hold reset until the LED changes, roughly ten seconds. **Watch the LED, not
    the clock: white means it worked, blue means it did not.** A short press only
@@ -276,14 +273,22 @@ Then:
    and return.
 2. Once the SSIDs are gone, deploy gate with the pool, wired to its `lan1`.
 3. Adopt the switch in the controller. Discovery is L2 and everything shares a
-   VLAN at this point, so it should appear on its own.
+   VLAN now, so it appears on its own.
 4. **Change no native network on any port.** Add only the client VLANs,
    tagged, to gate's uplink port and the AP's port, which is what SSIDs need.
    Everything else stays on the factory default. Setting a port's native network
    to the `servers` network object splits its traffic onto VLAN 20, away from
    the switch's own management and every port still on the default.
 5. Remove the pool and deploy gate, then set the statics: switch `.2`, AP `.3`.
-   Set earlier, they free the pool's address for a Wi-Fi client.
+   Set earlier, they free the pool's address for a Wi-Fi client. Kea still
+   counts the old lease, a full pool to `DhcpPoolLow`. On gate:
+
+   ```bash
+   for s in 'subnet[20].assigned-addresses' 'subnet[20].pool[0].assigned-addresses'; do
+     echo "{\"command\":\"statistic-remove\",\"arguments\":{\"name\":\"$s\"}}" | sudo nc -U -N /run/kea/kea-dhcp4.socket
+   done
+   sudo systemctl restart prometheus-kea-exporter
+   ```
 
 ### While working
 
@@ -310,4 +315,4 @@ of it.
 Do not reassure yourself that port profiles live in the controller and come back
 on adoption. They do, and on 2026-09-04 that was the problem rather than the
 consolation: the saved profiles were what kept stranding the switch, and
-discarding them via Forget is what finally broke the loop.
+discarding them via Remove is what finally broke the loop.
