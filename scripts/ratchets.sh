@@ -11,23 +11,26 @@
 #             own cap, so a new host joins with its sshd.service.
 #
 # --tighten lowers each cap to the tree's measure, and drops a script's own cap
-# once it fits the default. --rev <rev> measures a commit, not the working tree.
+# once it fits the default; the weekly ratchets workflow runs it on main.
+# --base <rev> adds each prose, comment and shell measure's change since <rev>.
+# --rev <rev> measures a commit, not the working tree.
 # RATCHETS_CAPS and RATCHETS_STAND_INS are scripts/test-ratchets-systemd.sh's.
 # RATCHETS_UNITS, preflight's, names a JSON file of each host's enabled units
 # and the capped units' text, so the hosts are not evaluated again.
 
 usage() {
-  echo "usage: ratchets.sh [--rev <rev> | --tighten]" >&2
+  echo "usage: ratchets.sh [--rev <rev> | --tighten] [--base <rev>]" >&2
   exit 64
 }
 
 rev=""
+base=""
 tighten=false
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --rev)
+    --rev | --base)
       [[ $# -ge 2 ]] || usage
-      rev=$2
+      if [[ $1 == --rev ]]; then rev=$2; else base=$2; fi
       shift
       ;;
     --tighten) tighten=true ;;
@@ -58,34 +61,38 @@ if ! content "$caps" >/dev/null 2>&1; then
   exit 0
 fi
 
-prose=0
-declare -A comment=() code=()
-shell=""
-while IFS= read -r f; do
-  if [[ $f == *.md && $f != tests/* ]]; then
-    prose=$((prose + $(content "$f" | wc -w)))
-  fi
-  lang=""
-  case $f in
-    *.nix) lang=nix ;;
-    *.sh) lang=sh ;;
-    *) content "$f" 2>/dev/null | head -n 1 | grep -qE '^#!.*\b(ba)?sh\b' && lang=sh ;;
-  esac
-  [[ -n $lang ]] || continue
-  read -r c k < <(content "$f" | awk 'NR == 1 && /^#!/ { next } /^[[:space:]]*#/ { c++; next } /[^[:space:]]/ { k++ } END { print c + 0, k + 0 }')
-  comment[$lang]=$((${comment[$lang]:-0} + c))
-  code[$lang]=$((${code[$lang]:-0} + k))
-  if [[ $lang == sh ]]; then shell+="$f"$'\t'"$(content "$f" | wc -l)"$'\n'; fi
-done < <(files)
+measure() {
+  local prose=0 shell="" f lang c k
+  local -A comment=() code=()
+  while IFS= read -r f; do
+    if [[ $f == *.md && $f != tests/* ]]; then
+      prose=$((prose + $(content "$f" | wc -w)))
+    fi
+    lang=""
+    case $f in
+      *.nix) lang=nix ;;
+      *.sh) lang=sh ;;
+      *) content "$f" 2>/dev/null | head -n 1 | grep -qE '^#!.*\b(ba)?sh\b' && lang=sh ;;
+    esac
+    [[ -n $lang ]] || continue
+    read -r c k < <(content "$f" | awk 'NR == 1 && /^#!/ { next } /^[[:space:]]*#/ { c++; next } /[^[:space:]]/ { k++ } END { print c + 0, k + 0 }')
+    comment[$lang]=$((${comment[$lang]:-0} + c))
+    code[$lang]=$((${code[$lang]:-0} + k))
+    if [[ $lang == sh ]]; then shell+="$f"$'\t'"$(content "$f" | wc -l)"$'\n'; fi
+  done < <(files)
 
-measured=$(
   for lang in "${!comment[@]}"; do
     awk -v l="$lang" -v c="${comment[$lang]}" -v k="${code[$lang]}" 'BEGIN { printf "%s\t%.1f\n", l, 100 * c / (c + k) }'
   done | jq -Rn --argjson prose "$prose" --arg shell "$shell" '
     {prose: $prose,
      comments: [inputs | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries,
      shell: [$shell | split("\n")[] | select(. != "") | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries}'
-)
+}
+measured=$(measure)
+based=null
+if [[ -n $base ]]; then
+  based=$(rev=$(git rev-parse --verify "$base^{tree}") && measure) || exit
+fi
 
 # Scored in a build, since systemd-analyze writes to /tmp and /run, which the
 # sandbox keeps read-only. Off Linux there is no systemd to score with.
@@ -127,17 +134,20 @@ if $tighten; then
   echo "ratchets: caps lowered to the tree's measure, where it was below"
 fi
 
-content "$caps" | jq -r --argjson m "$measured" '
+content "$caps" | jq -r --argjson m "$measured" --argjson b "$based" '
   . as $c
   | def over: if .now > .cap then "!! over:  " elif .now < .cap then "   below: " else "   at:    " end;
-    ([{name: "prose (words)", now: $m.prose, cap: $c.prose}]
-     + [$m.comments | to_entries[] | {name: "comments in .\(.key) (%)", now: .value, cap: ($c.comments[.key] // 0)}]
+    def since: if $b == null or (has("was") | not) then ""
+      elif .was == null then ", new since the base"
+      else ((.now - .was) * 10 | round / 10) as $d | ", \(if $d > 0 then "+" else "" end)\($d) on the base" end;
+    ([{name: "prose (words)", now: $m.prose, cap: $c.prose, was: $b.prose}]
+     + [$m.comments | to_entries[] | {name: "comments in .\(.key) (%)", now: .value, cap: ($c.comments[.key] // 0), was: $b.comments[.key]}]
      + [$m.shell | to_entries[] | ($c.shell.allow[.key] // $c.shell.default) as $cap
         | select(.value > $c.shell.default or $c.shell.allow[.key] != null)
-        | {name: "\(.key) (lines)", now: .value, cap: $cap}]
-     + [$c.shell.allow | keys[] | select($m.shell[.] == null) | {name: "\(.) (gone)", now: 0, cap: $c.shell.allow[.]}]
+        | {name: "\(.key) (lines)", now: .value, cap: $cap, was: $b.shell[.key]}]
+     + [$c.shell.allow | keys[] | select($m.shell[.] == null) | {name: "\(.) (gone)", now: 0, cap: $c.shell.allow[.], was: $b.shell[.]}]
      + [$c.systemd // {} | to_entries[] | select($m.systemd[.key] != null) | {name: "\(.key) (exposure)", now: $m.systemd[.key], cap: .value}])
-  | map("\(over)\(.name): \(.now), cap \(.cap)")[]'
+  | map("\(over)\(.name): \(.now), cap \(.cap)\(since)")[]'
 jq -r '.[] | "!! no cap:  \(.), though another host caps the unit"' <<<"$missing"
 
 if content "$caps" | jq -e --argjson m "$measured" '
@@ -161,5 +171,5 @@ if ! $tighten && content "$caps" | jq -e --argjson m "$measured" '
     or any($c.shell.allow | to_entries[]; .value > ($m.shell[.key] // 0))
     or any($m.systemd | to_entries[]; .value < $c.systemd[.key])
 ' >/dev/null; then
-  echo "ratchets: below a cap. Run scripts/ratchets.sh --tighten and commit the lower caps."
+  echo "ratchets: below a cap. The weekly ratchets workflow lowers it on main: leave it here."
 fi

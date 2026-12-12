@@ -208,6 +208,6 @@ Prose is cheap to write and costly to read, and Nick reads it. Keep it short.
   state in `jq`, moves to TypeScript on Node. Shell inline in a Nix string
   counts.
 - The ratchets cap prose words, comment density, shell length and listeners'
-  systemd exposure. A change lowering one commits the lower cap from
-  `scripts/ratchets.sh --tighten`. Raising a cap is Nick's call: say so in the
-  PR body.
+  systemd exposure. Lowering a cap is the weekly `ratchets.yml` job's, on main:
+  a change leaves it alone. Raising one is Nick's call: say so in the PR body.
+  A unit the run says has no cap goes in at its score.
