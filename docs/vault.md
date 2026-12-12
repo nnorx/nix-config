@@ -232,3 +232,6 @@ after one start, which makes the database it replaces). The key encrypts the
 logins' passwords in the database: one restored without it refuses every
 login until each is set again with `navidrome-cli user edit -u <user>
 --set-password`.
+
+**Logs**: Immich's and Navidrome's lines stay on vault, root's alone:
+`sudo journalctl --namespace=library -u <unit>`.

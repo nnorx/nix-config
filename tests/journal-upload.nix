@@ -1,11 +1,12 @@
 # Journals into VictoriaLogs on the collector (modules/logs.nix,
 # modules/journal-upload.nix): a `logger` line on core4, on gate's servers
 # address and on core5 itself is found in the store; a line written before an
-# upload's first start is not sent; a unit in gate's Kea namespace stays on
-# gate. And a client reaches the upload path alone: vmauth refuses select,
-# delete, other ingestion and admin paths, and the store's port is closed to
-# it. On loopback, delete is off and the admin endpoints take the key, and
-# the query vmauth passes reads alone.
+# upload's first start is not sent; a unit in gate's Kea namespace, or in
+# vault's library one, stays on its host, out of diag's reach. And a client
+# reaches the upload path alone: vmauth refuses select, delete, other
+# ingestion and admin paths, and the store's port is closed to it. On
+# loopback, delete is off and the admin endpoints take the key, and the query
+# vmauth passes reads alone.
 #
 # `nix build .#checks.x86_64-linux.journal-upload`. It needs KVM, which
 # forge's daemon has; CI's vm-tests job runs it on pull requests.
@@ -16,6 +17,11 @@ let
   store = "http://127.0.0.1:${toString net.ports.victoriaLogs}";
   insert = "http://${net.hosts.${collector}.ip}:${toString net.ports.victoriaLogsInsert}";
   query = "http://127.0.0.1:${toString net.ports.victoriaLogsQuery}";
+
+  library = [
+    "navidrome"
+    "immich-server"
+  ];
 
   # What vmauth answers a path that matches no route.
   refusedStatus = 400;
@@ -69,6 +75,26 @@ in
         ExecStart = "/run/current-system/sw/bin/echo journal-upload-test-kea";
       };
     };
+    vault = {
+      imports = [
+        (node "vault" net.hosts.vault.ip [
+          ../hosts/vault/library-journal.nix
+          ../modules/diag-login.nix
+        ])
+      ];
+      _module.args.diagPubKeys = [ ];
+      # Stand-ins for the library's services, in units library-journal.nix
+      # gives its namespace.
+      systemd.services = builtins.listToAttrs (
+        map (unit: {
+          name = unit;
+          value.serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "/run/current-system/sw/bin/echo journal-upload-test-${unit}";
+          };
+        }) library
+      );
+    };
   };
 
   testScript = ''
@@ -91,6 +117,18 @@ in
             f"curl -s --path-as-is -o /dev/null -w '%{{http_code}}' -X {method} {shlex.quote(url)}"
         ))
 
+    library = ${builtins.toJSON library}
+
+    def closed_to_others(machine, directory):
+        assert machine.succeed(f"stat -c %a {directory}").strip() == "700"
+        # Every entry but the owner's, as the mask leaves it.
+        for line in machine.succeed(f"getfacl -pc {directory}").splitlines():
+            entry, _, effective = line.partition("#effective:")
+            entry = entry.strip()
+            perms = effective.strip() or entry.split(":")[-1]
+            if entry and not entry.startswith(("user::", "mask::", "default:")):
+                assert perms == "---", f"{line} reaches the directory"
+
     start_all()
     ${collector}.wait_for_unit("victorialogs.service")
     ${collector}.wait_for_unit("vmauth-logs.service")
@@ -100,7 +138,7 @@ in
     core4.wait_until_succeeds("curl -s -o /dev/null --max-time 2 ${insert}/", timeout=60)
 
     with subtest("each host's logger line is found on the collector"):
-        for name, machine in [("${collector}", ${collector}), ("core4", core4), ("gate", gate)]:
+        for name, machine in [("${collector}", ${collector}), ("core4", core4), ("gate", gate), ("vault", vault)]:
             machine.wait_for_unit("systemd-journal-upload.service", timeout=300)
             machine.succeed(f"logger journal-upload-test-{name}")
             wait_found(f"journal-upload-test-{name}", name)
@@ -121,14 +159,7 @@ in
             out = gate.succeed(f"runuser -u diag -- {kea} 2>&1 || true")
             assert "journal-upload-test-kea" not in out, f"diag read Kea's namespace: {out}"
             gate.succeed("runuser -u diag -- journalctl -n 1 -q -o cat | grep -q .")
-            assert gate.succeed(f"stat -c %a {directory}").strip() == "700"
-            # Every entry but the owner's, as the mask leaves it.
-            for line in gate.succeed(f"getfacl -pc {directory}").splitlines():
-                entry, _, effective = line.partition("#effective:")
-                entry = entry.strip()
-                perms = effective.strip() or entry.split(":")[-1]
-                if entry and not entry.startswith(("user::", "mask::", "default:")):
-                    assert perms == "---", f"{line} reaches the directory"
+            closed_to_others(gate, directory)
 
         # The first boot's directory, which the namespace's journald made.
         closed(1)
@@ -138,6 +169,38 @@ in
         gate.succeed("systemctl restart systemd-journald@kea")
         gate.succeed("systemctl start kea-dhcp4-server")
         closed(2)
+
+    with subtest("a unit in vault's library namespace stays on vault"):
+        for unit in library:
+            vault.succeed(f"systemctl start {unit}")
+            vault.wait_until_succeeds(f"journalctl --namespace=library -u {unit} | grep -q journal-upload-test-{unit}", timeout=30)
+        vault.succeed("logger journal-upload-test-after-library")
+        wait_found("journal-upload-test-after-library", "vault")
+        for unit in library:
+            assert f"journal-upload-test-{unit}" not in found(f"journal-upload-test-{unit}"), f"{unit}'s lines were uploaded"
+
+    with subtest("the library namespace is root's alone"):
+        directory = "/var/log/journal/$(cat /etc/machine-id).library"
+
+        def library_closed(lines):
+            for unit in library:
+                read = f"journalctl --namespace=library -u {unit} -o cat"
+                vault.wait_until_succeeds(f"[ $({read} | grep -c journal-upload-test-{unit}) -ge {lines} ]", timeout=30)
+                out = vault.succeed(f"runuser -u diag -- {read} 2>&1 || true")
+                assert f"journal-upload-test-{unit}" not in out, f"diag read {unit}'s lines: {out}"
+                # Nor in the main journal, which diag reads.
+                out = vault.succeed(f"runuser -u diag -- journalctl -u {unit} -o cat")
+                assert f"journal-upload-test-{unit}" not in out, f"{unit}'s lines in the main journal"
+            vault.succeed("runuser -u diag -- journalctl -n 1 -q -o cat | grep -q .")
+            closed_to_others(vault, directory)
+
+        library_closed(1)
+        vault.succeed(f"chmod 2755 {directory}")
+        vault.succeed("journalctl --namespace=library --rotate")
+        vault.succeed("systemctl restart systemd-journald@library")
+        for unit in library:
+            vault.succeed(f"systemctl start {unit}")
+        library_closed(2)
 
     with subtest("an upload's first start sends nothing older than itself"):
         core4.succeed("systemctl stop systemd-journal-upload")

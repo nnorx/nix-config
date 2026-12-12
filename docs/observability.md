@@ -115,11 +115,12 @@ A handshake timestamp of 0 means none since `wg0` came up.
 ## Logs
 
 Each of `metricsTargets` uploads its journal to VictoriaLogs as it is written
-(`modules/journal-upload.nix`), except Kea's, which stay on gate in their own
-journal namespace. An upload resumes from its saved cursor, so lines written
-while core5 is down follow later; its first start begins at the newest entry.
-The store keeps a year, at most 20 GiB, and stops taking lines under 50 GiB
-free. Grafana has it as a datasource; `fleet-ssh core5` asks vmauth:
+(`modules/journal-upload.nix`), except Kea's and vault's library services',
+which stay in journal namespaces on their hosts. An upload resumes from its
+saved cursor, so lines written while core5 is down follow later; its first
+start begins at the newest entry. The store keeps a year, at most 20 GiB, and
+stops taking lines under 50 GiB free. Grafana has it as a datasource;
+`fleet-ssh core5` asks vmauth:
 
 ```
 curl -s http://127.0.0.1:<victoriaLogsQuery>/select/logsql/query --data-urlencode 'query=_time:1h _HOSTNAME:gate' | wc -l
@@ -195,8 +196,8 @@ revision, root device, last upgrade and failed units.
 | `ScrubStale` | No completed array scrub in 40 days | warning | `btrfs scrub status /srv/top` on vault |
 | `BackupStale` | No offsite drive run in 35 days, or one drive in 70 | warning | Plug in the drive that is due (vault.md, "Offsite drives") |
 | `OffsiteDriveFilling` | An offsite drive over 80% full | warning | A bigger pair, or a shorter `--keep-last` |
-| `ImmichDumpStale` | Immich has dumped no database in 2 days | warning | `journalctl -u immich-server` on vault, and `/srv/photos/backups` |
-| `NavidromeBackupStale` | Navidrome has made no backup in 2 days | warning | `journalctl -u navidrome` on vault, and `/srv/music/.navidrome` |
+| `ImmichDumpStale` | Immich has dumped no database in 2 days | warning | `sudo journalctl --namespace=library -u immich-server` on vault, and `/srv/photos/backups` |
+| `NavidromeBackupStale` | Navidrome has made no backup in 2 days | warning | `sudo journalctl --namespace=library -u navidrome` on vault, and `/srv/music/.navidrome` |
 | `SnapshotStale` | A subvolume has no snapshot from the last 2 days | warning | `journalctl -u btrbk` on vault, and `ls /srv/snapshots` |
 | `SudoFailed` | sudo refused a password in 15 minutes | critical | Its `sudo` lines, as in Logs |
 | `Fail2banBan` | fail2ban banned an address in 15 minutes | warning | Its `fail2ban` lines |

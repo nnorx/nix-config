@@ -3,7 +3,8 @@
 # the collector itself straight to the store on loopback. Imported by
 # hosts/common and inert elsewhere, as ./node-exporter.nix is. Lines a unit
 # keeps in a journal namespace of its own stay on the host, as Kea's do on
-# gate (hosts/gate/routing.nix).
+# gate (hosts/gate/kea-journal.nix) and the library services' on vault
+# (hosts/vault/library-journal.nix).
 {
   config,
   lib,

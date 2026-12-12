@@ -28,7 +28,10 @@
       };
     in
     {
-      imports = [ ../hosts/vault/navidrome.nix ];
+      imports = [
+        ../hosts/vault/navidrome.nix
+        ../hosts/vault/library-journal.nix
+      ];
       # modules/alerts.nix, which needs the hosts' secrets, as far as the
       # module sets it.
       options.fleetAlerts = lib.mkOption {
@@ -107,7 +110,7 @@
         assert vault.succeed(f"stat -c '%U %a' {key}").strip() == "root 600"
         pid = vault.succeed("systemctl show -P MainPID navidrome").strip()
         vault.succeed(f"tr '\\0' '\\n' </proc/{pid}/environ | grep -qxF \"$(cat {key})\"")
-        vault.succeed("journalctl -u navidrome | grep -q 'New PasswordEncryptionKey set'")
+        vault.succeed("journalctl --namespace=library -u navidrome | grep -q 'New PasswordEncryptionKey set'")
         vault.fail(f"systemctl cat navidrome | grep -qF \"$(cut -d= -f2 {key})\"")
 
     token = json.loads(vault.succeed(f"curl -sf --json '{{\"username\": \"admin\", \"password\": \"p\"}}' {base}/auth/createAdmin"))["token"]
@@ -135,7 +138,7 @@
         assert vault.succeed(f"ls -A {root}/srv").split() == ["music"]
 
     with subtest("nothing calls out, and sharing and plugins are off"):
-        vault.succeed("journalctl -u navidrome | grep -q 'All external integrations are DISABLED'")
+        vault.succeed("journalctl --namespace=library -u navidrome | grep -q 'All external integrations are DISABLED'")
         config = json.loads(vault.succeed(f"curl -sf -H 'X-ND-Authorization: Bearer {token}' {base}/api/config/config"))["config"]
         assert not config["EnableExternalServices"], config
         assert not config["EnableSharing"], config
@@ -157,7 +160,7 @@
         vault.succeed("systemctl restart navidrome")
         vault.wait_for_open_port(${toString net.ports.navidrome})
         vault.succeed(subsonic("ping") + ".status == \"ok\"'")
-        vault.fail("journalctl -u navidrome | grep -q 'Password Encryption Key changed'")
+        vault.fail("journalctl --namespace=library -u navidrome | grep -q 'Password Encryption Key changed'")
 
     with subtest("the array unmounted: Navidrome stops, and nothing is left beneath"):
         vault.succeed("systemctl stop srv-music.mount")
