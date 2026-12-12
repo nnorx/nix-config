@@ -2,9 +2,10 @@
 # Podman, in VMs: what the containers write is `unifi`'s, the Docker layout's
 # files included, and no container process runs as root; the device reaches
 # inform, STUN and a discovery broadcast with its own source, and not the UI
-# or MongoDB; the containers reach nothing on core5 and ask only its
-# resolver; and the backup (modules/unifi-backup.nix) stages the newest file
-# and fails only at the clone, with no GitHub here.
+# or MongoDB, and a stranger outside servers reaches none of them; the
+# containers reach nothing on core5 and ask only its resolver; and the backup
+# (modules/unifi-backup.nix) stages the newest file and fails only at the
+# clone, with no GitHub here.
 #
 # The images are stand-ins, socat behind the containers' ports, so the test
 # is public like every check. The real ones are the drill's
@@ -19,13 +20,27 @@ let
   inherit (core5) iface;
   p = net.ports;
 
-  # A switch or AP, at the first address on servers that lib/net.nix leaves
-  # alone, as tests/gate-servers-egress.nix's stranger.
-  device =
+  # The first address on a segment that lib/net.nix leaves alone, as
+  # tests/gate-servers-egress.nix's stranger.
+  unused =
+    segment:
     let
-      octets = builtins.filter builtins.isString (builtins.split "\\." seg.servers.gateway);
+      octets = builtins.filter builtins.isString (builtins.split "\\." segment.gateway);
     in
     builtins.concatStringsSep "." (builtins.genList (builtins.elemAt octets) 3 ++ [ "241" ]);
+  # A switch or AP.
+  device = unused seg.servers;
+  # A trusted machine, routed to core5 on the wire rather than through gate,
+  # so that only core5's rules stand between them.
+  stranger = unused seg.trusted;
+  onLink = address: {
+    networking.interfaces.${iface}.ipv4.routes = [
+      {
+        inherit address;
+        prefixLength = 32;
+      }
+    ];
+  };
 
   # Listens on core5's address and loopback, for the containers to miss.
   hostPort = 4999;
@@ -128,22 +143,34 @@ let
           print("timeout")
     '';
 
-  onServers = address: {
+  onWire = segment: address: {
     virtualisation.interfaces.${iface}.vlan = 1;
     networking = {
       useDHCP = false;
       interfaces.${iface}.ipv4.addresses = [
         {
           inherit address;
-          inherit (seg.servers) prefixLength;
+          inherit (segment) prefixLength;
         }
       ];
       defaultGateway = {
-        address = seg.servers.gateway;
+        address = segment.gateway;
         interface = iface;
       };
     };
   };
+  onServers = onWire seg.servers;
+
+  # A client of core5's ports, which answer with the sender's address.
+  client =
+    segment: address:
+    { pkgs, ... }:
+    {
+      imports = [ (onWire segment address) ];
+      # A reply to a broadcast comes from an address it never sent to.
+      networking.firewall.enable = false;
+      environment.systemPackages = [ (ask pkgs) ];
+    };
 in
 {
   name = "unifi-podman";
@@ -162,6 +189,7 @@ in
         ../hosts/core5/dns.nix
         sopsStub
         (onServers core5.ip)
+        (onLink stranger)
       ];
       # modules/alerts.nix, which needs the hosts' secrets, as far as the
       # backup sets it.
@@ -171,13 +199,16 @@ in
       };
       config = {
         # core5's own rules for these ports (hosts/core5/default.nix).
-        networking.firewall.interfaces.${iface} = {
-          allowedTCPPorts = [ p.unifiInform ];
-          allowedUDPPorts = [
-            p.unifiStun
-            p.unifiDiscovery
-          ];
-        };
+        networking.firewall.extraCommands =
+          lib.concatMapStrings
+            (port: ''
+              iptables -A nixos-fw -i ${iface} -p ${port} -s ${seg.servers.subnet} -j nixos-fw-accept
+            '')
+            [
+              "tcp --dport ${toString p.unifiInform}"
+              "udp --dport ${toString p.unifiStun}"
+              "udp --dport ${toString p.unifiDiscovery}"
+            ];
         time.timeZone = "UTC";
         users.users.core5.isNormalUser = true;
         environment.systemPackages = [ (ask pkgs) ];
@@ -208,14 +239,14 @@ in
       };
     };
 
-  nodes.device =
-    { pkgs, ... }:
-    {
-      imports = [ (onServers device) ];
-      # A reply to a broadcast comes from an address it never sent to.
-      networking.firewall.enable = false;
-      environment.systemPackages = [ (ask pkgs) ];
-    };
+  nodes.device = client seg.servers device;
+
+  nodes.stranger = {
+    imports = [
+      (client seg.trusted stranger)
+      (onLink core5.ip)
+    ];
+  };
 
   testScript = ''
     start_all()
@@ -238,6 +269,7 @@ in
     core5.wait_for_unit("podman-unifi.service")
     core5.wait_for_unit("host-listener.service")
     device.wait_for_unit("network.target")
+    stranger.wait_for_unit("network.target")
     # The stand-in's listeners, inside the namespace.
     core5.wait_until_succeeds(
         as_unifi("exec unifi sh -c 'netstat -ltnu | grep -c -E \":(8443|8080|3478|10001) \" | grep -qx 4'"),
@@ -296,6 +328,19 @@ in
     with subtest("a discovery broadcast from the device reaches the controller"):
         assert ask(device, "udp", "255.255.255.255", ${toString p.unifiDiscovery}) == device_ip
         assert core5.succeed("cat /var/lib/unifi/config/discovery") == f"{device_ip}\n"
+
+    with subtest("a stranger outside servers reaches none of the three, and the device still does"):
+        # On the wire, core5 answers it, so a drop is the rules'.
+        stranger.succeed(f"ping -c1 -W5 {ip}")
+        for proto, host, port in [
+            ("tcp", ip, ${toString p.unifiInform}),
+            ("udp", ip, ${toString p.unifiStun}),
+            ("udp", ip, ${toString p.unifiDiscovery}),
+            ("udp", "255.255.255.255", ${toString p.unifiDiscovery}),
+        ]:
+            assert ask(stranger, proto, host, port) == "timeout", (proto, host, port)
+            assert ask(device, proto, host, port) == device_ip, (proto, host, port)
+        assert core5.succeed("sort -u /var/lib/unifi/config/discovery") == f"{device_ip}\n"
 
     with subtest("MongoDB is the controller's alone, and the containers reach nothing on core5"):
         assert podman("exec unifi socat - TCP:127.0.0.1:27017").strip() == "mongo"

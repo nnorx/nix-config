@@ -6,6 +6,9 @@
   net,
   ...
 }:
+let
+  inherit (net.hosts.${hostname}) iface;
+in
 {
   imports = [
     ./dns.nix
@@ -92,26 +95,29 @@
   # the proxy. The MongoDB port is deliberately absent, since it is published
   # to nothing and lives in the containers' namespace.
   #
-  # These rules are what admit the UniFi ports. Rootless Podman's pasta holds
-  # them as host sockets (modules/unifi.nix), so their traffic passes INPUT
-  # with the device's own source.
+  # They are admitted by source, from `servers` alone: the switch and the AP
+  # live there, and a reset device comes back on a pool inside it
+  # (docs/unifi.md). Rootless Podman's pasta holds them as host sockets
+  # (modules/unifi.nix), so their traffic passes INPUT with the device's own
+  # source, and discovery's broadcast matches by its sender.
   #
-  # Home Assistant is opened here rather than with the module's `openFirewall`,
-  # which opens the port on every interface.
-  networking.firewall.interfaces.${net.hosts.${hostname}.iface} = {
-    allowedTCPPorts = [
-      net.ports.unifiInform
-      net.ports.homeAssistant
-    ];
-    allowedUDPPorts = [
-      net.ports.unifiStun
-      net.ports.unifiDiscovery
-    ];
-  };
-
   # Govee lights answer Home Assistant's scan and report status here. Only
   # from the lights, at their Kea reservations; see hosts/gate/govee.nix.
-  networking.firewall.extraCommands = lib.concatMapStrings (light: ''
-    iptables -A nixos-fw -p udp --dport ${toString net.ports.goveeReply} -s ${net.devices.${light}.ip} -j nixos-fw-accept
-  '') net.goveeLights;
+  networking.firewall.extraCommands =
+    lib.concatMapStrings
+      (port: ''
+        iptables -A nixos-fw -i ${iface} -p ${port} -s ${net.segments.servers.subnet} -j nixos-fw-accept
+      '')
+      [
+        "tcp --dport ${toString net.ports.unifiInform}"
+        "udp --dport ${toString net.ports.unifiStun}"
+        "udp --dport ${toString net.ports.unifiDiscovery}"
+      ]
+    + lib.concatMapStrings (light: ''
+      iptables -A nixos-fw -p udp --dport ${toString net.ports.goveeReply} -s ${net.devices.${light}.ip} -j nixos-fw-accept
+    '') net.goveeLights;
+
+  # Home Assistant is opened here rather than with the module's `openFirewall`,
+  # which opens the port on every interface.
+  networking.firewall.interfaces.${iface}.allowedTCPPorts = [ net.ports.homeAssistant ];
 }
