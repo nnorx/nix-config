@@ -6,12 +6,16 @@
   net,
   ...
 }:
+let
+  inherit (net.hosts.${hostname}) iface;
+in
 {
   imports = [
     ./dns.nix
     ../../modules/docker.nix
     ../../modules/unifi.nix
     ../../modules/unifi-backup.nix
+    ./unifi-firewall.nix
     ../../modules/home-assistant.nix
     ../../modules/home-assistant-backup.nix
     ../../modules/metrics.nix
@@ -87,31 +91,13 @@
     ];
   };
 
-  # The switch and AP need three UniFi ports: inform for device state, STUN to
-  # stay reachable, and discovery for adoption. The UI is on loopback, behind
-  # the proxy. The MongoDB port is deliberately absent, since it is published
-  # to nothing and lives in the containers' namespace.
-  #
-  # These rules are what admit the UniFi ports. Rootless Podman's pasta holds
-  # them as host sockets (modules/unifi.nix), so their traffic passes INPUT
-  # with the device's own source.
-  #
-  # Home Assistant is opened here rather than with the module's `openFirewall`,
-  # which opens the port on every interface.
-  networking.firewall.interfaces.${net.hosts.${hostname}.iface} = {
-    allowedTCPPorts = [
-      net.ports.unifiInform
-      net.ports.homeAssistant
-    ];
-    allowedUDPPorts = [
-      net.ports.unifiStun
-      net.ports.unifiDiscovery
-    ];
-  };
-
   # Govee lights answer Home Assistant's scan and report status here. Only
   # from the lights, at their Kea reservations; see hosts/gate/govee.nix.
   networking.firewall.extraCommands = lib.concatMapStrings (light: ''
     iptables -A nixos-fw -p udp --dport ${toString net.ports.goveeReply} -s ${net.devices.${light}.ip} -j nixos-fw-accept
   '') net.goveeLights;
+
+  # Home Assistant is opened here rather than with the module's `openFirewall`,
+  # which opens the port on every interface.
+  networking.firewall.interfaces.${iface}.allowedTCPPorts = [ net.ports.homeAssistant ];
 }
