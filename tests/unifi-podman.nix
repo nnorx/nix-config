@@ -187,6 +187,8 @@ in
         ../modules/unifi.nix
         ../modules/unifi-backup.nix
         ../hosts/core5/dns.nix
+        # core5's own rules for these ports.
+        ../hosts/core5/unifi-firewall.nix
         sopsStub
         (onServers core5.ip)
         (onLink stranger)
@@ -198,17 +200,6 @@ in
         default = { };
       };
       config = {
-        # core5's own rules for these ports (hosts/core5/default.nix).
-        networking.firewall.extraCommands =
-          lib.concatMapStrings
-            (port: ''
-              iptables -A nixos-fw -i ${iface} -p ${port} -s ${seg.servers.subnet} -j nixos-fw-accept
-            '')
-            [
-              "tcp --dport ${toString p.unifiInform}"
-              "udp --dport ${toString p.unifiStun}"
-              "udp --dport ${toString p.unifiDiscovery}"
-            ];
         time.timeZone = "UTC";
         users.users.core5.isNormalUser = true;
         environment.systemPackages = [ (ask pkgs) ];
