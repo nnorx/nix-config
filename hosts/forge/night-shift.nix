@@ -57,7 +57,8 @@ let
     policy.strict.filesystem.denyRead
     ++ map (c: c.path) policy.strict.credentials.files
     ++ [ "/run/secrets.d" ]
-    ++ policy.credentialPaths;
+    ++ policy.credentialPaths
+    ++ policy.personalPaths;
 
   night-shift = pkgs.callPackage ../../pkgs/night-shift {
     extraRuntimeInputs = [

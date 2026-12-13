@@ -59,8 +59,37 @@ in
         "~/Library/Application Support"
       ]
     else
-      [ "~/.local/share/kwalletd" ]
+      [
+        "~/.local/share/kwalletd"
+        # The clipboard's history and the browsers' profiles, signed in.
+        "~/.local/share/klipper"
+        "~/.config/BraveSoftware"
+        "~/.config/mozilla"
+        "~/.mozilla"
+        "~/.var/app"
+      ]
   );
+
+  # Nick's own files, which no session needs: where they are opened and found
+  # again, their thumbnails, the browsers' caches, and the trash. Not secrets,
+  # so the sandbox gets them in filesystem.denyRead, not credentials.files.
+  # Claude's Read tool is denied them too, so a session can neither read a
+  # file there nor start in one of these folders. Linux only.
+  personalPaths = lib.optionals (!isDarwin) [
+    "~/Desktop"
+    "~/Documents"
+    "~/Downloads"
+    "~/Music"
+    "~/Pictures"
+    "~/Videos"
+    "~/.local/share/Trash"
+    "~/.local/share/baloo"
+    "~/.local/share/kactivitymanagerd"
+    "~/.local/share/recently-used.xbel"
+    "~/.cache/thumbnails"
+    "~/.cache/BraveSoftware"
+    "~/.cache/mozilla"
+  ];
 
   # What makes the sandbox a boundary rather than a convenience.
   #
