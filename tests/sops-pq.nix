@@ -30,7 +30,7 @@
             mkdir -p $out/etc && cd $out/etc
             age-keygen -pq -o ../host.key
             age-keygen -y ../host.key > pq.pub
-            age-keygen -o ../classical.key
+            age-keygen -pq=false -o ../classical.key
             age-keygen -y ../classical.key > classical.pub
             cat > .sops.yaml <<EOF
             creation_rules:
