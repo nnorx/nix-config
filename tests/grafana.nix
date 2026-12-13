@@ -275,7 +275,7 @@ in
           # vmauth reaches the store and removes nothing.
           status("DELETE", f"{vmauth}/api/v1/series?match[]=grafana_test_metric")
           assert count("grafana_test_metric") == 1, "a DELETE through vmauth removed a series"
-          ${collector}.succeed(f"curl -sf \"{store}/internal/force_flush?authKey=$(cat /run/victoriametrics-admin-key)\"")
+          ${collector}.succeed(f"curl -sf -X POST \"{store}/internal/force_flush?authKey=$(cat /run/victoriametrics-admin-key)\"")
           assert count("vmauth_injected") == 0, "a write through vmauth reached the store"
 
       with subtest("the store's own port takes writes, vmalert's among them"):
@@ -303,12 +303,12 @@ in
           keyed = [
               ("POST", "/api/v1/admin/tsdb/delete_series?match[]=no_such_metric"),
               ("GET", "/snapshot/list"),
-              ("GET", "/internal/force_merge"),
-              ("GET", "/internal/force_flush"),
+              ("POST", "/internal/force_merge"),
+              ("POST", "/internal/force_flush"),
               ("GET", "/-/reload"),
-              ("GET", "/internal/resetRollupResultCache"),
+              ("POST", "/internal/resetRollupResultCache"),
               ("POST", "/api/v1/admin/status/metric_names_stats/reset"),
-              ("GET", "/internal/log_new_series"),
+              ("POST", "/internal/log_new_series"),
               ("GET", "/config"),
               ("GET", "/flags"),
               ("GET", "/debug/pprof/cmdline"),
