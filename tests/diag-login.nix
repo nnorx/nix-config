@@ -21,8 +21,9 @@
 let
   user = "server";
 
-  # What the stand-ins listen on: one port diag may query, and six it may
-  # not, the list modules/diag-login.nix refuses.
+  # What the stand-ins listen on: one port diag may query, and some it may
+  # not, from the list modules/diag-login.nix refuses, OpenCloud's range
+  # by its ends.
   queryPort = net.ports.victoriaMetrics;
   refusedPorts = [
     net.ports.alertmanager
@@ -31,6 +32,8 @@ let
     net.ports.blackboxExporter
     net.ports.victoriaMetricsStore
     net.ports.victoriaLogs
+    net.ports.opencloudInternal
+    (net.ports.opencloudInternal + 99)
   ];
 
   # An HTTP server on every address, IPv4 and IPv6, at `port`.

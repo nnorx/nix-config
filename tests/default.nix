@@ -35,6 +35,7 @@ pkgs.lib.genAttrs
     "vault-offsite"
     "vault-immich"
     "vault-navidrome"
+    "vault-opencloud"
     "vault-proxy"
     "alerting"
     "grafana"
@@ -50,8 +51,8 @@ pkgs.lib.genAttrs
       test = import ./${name}.nix;
     in
     # Each test gets the arguments it names: most take `net`, grafana takes
-    # `unstable` too, sops-pq takes `sops-nix`, gate-tunnel takes `lib`, and
-    # deploy-agent takes none.
+    # `unstable` too, sops-pq and vault-opencloud take `sops-nix`, gate-tunnel
+    # takes `lib`, and deploy-agent takes none.
     pkgs.testers.runNixOSTest (
       test (
         builtins.intersectAttrs (builtins.functionArgs test) {

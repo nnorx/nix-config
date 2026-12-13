@@ -1,4 +1,4 @@
-# The photo and music services' lines can name the libraries' files, so they
+# The photo, music and drive services' lines can name the libraries' files, so they
 # stay on vault, in a journal of their own that modules/journal-upload.nix
 # does not read: `sudo journalctl --namespace=library -u <unit>`.
 # tests/journal-upload.nix runs this file.
@@ -8,6 +8,7 @@ let
     "navidrome"
     "immich-server"
     "immich-machine-learning"
+    "opencloud"
   ];
 in
 {
