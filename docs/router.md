@@ -67,9 +67,9 @@ that changes the ruleset zeroes them, which reads the same as never matching.
 
 ## Inbound remote access
 
-SSH into the fleet and filtered DNS from away, over WireGuard terminating on
-gate (`hosts/gate/wireguard.nix`, `hosts/forge/vpn.nix`). README, "Remote
-access", has the setup.
+SSH, filtered DNS and granted web services from away, over WireGuard
+terminating on gate (`hosts/gate/wireguard.nix`, `hosts/forge/vpn.nix`).
+README, "Remote access", has the setup.
 
 - **Plain WireGuard, not Tailscale or Headscale.** gate has a routable
   address, so a coordination server has nothing to solve, and either adds a
@@ -80,7 +80,7 @@ access", has the setup.
   key, so a WAN port scan finds nothing listening.
 - **Per-peer policy.** Peers get fixed addresses on the `vpn` segment, and
   what each reaches is `segments.vpn.grants` in `lib/net.nix`. forge gets
-  DNS, SSH to the fleet and internet; the web UIs are reached at home. The
+  DNS, SSH to the fleet, internet, and the photos and music sites alone. The
   phone's address is reserved, with DNS alone and no key.
 - **forge's two profiles.** Split, the default, carries the home subnets and
   DNS. Full tunnel is for untrusted networks: it moves what the local network

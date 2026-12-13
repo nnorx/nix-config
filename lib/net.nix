@@ -129,8 +129,9 @@
       # What each peer may reach beyond DNS, read by gate's forward rules:
       #   ssh       SSH to every server, and to gate itself
       #   internet  out `wan`, for a full-tunnel profile
-      # No grant names a web UI, so those are reached at home. The phone gets
-      # DNS only, as the device most likely to be lost.
+      #   <service> a `services` entry: its host's 443, where the proxy admits
+      #             the peer to that site alone, behind the service's login
+      # The phone gets DNS only, as the device most likely to be lost.
       #
       # DNS is every peer's and not a grant, because it cannot be refused: port
       # 53 is redirected on the tunnel too, ahead of every tunnel rule. The
@@ -141,6 +142,8 @@
         forge = [
           "ssh"
           "internet"
+          "photos"
+          "music"
         ];
         phone = [ ];
       };

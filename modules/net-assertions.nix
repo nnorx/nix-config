@@ -169,31 +169,57 @@ let
   );
 
   # What each tunnel peer may reach. gate renders its tunnel rules from it, and
-  # the proxies will read it too, so a wrong entry fails every
-  # host here rather than only the one that reads it. The check that every
-  # peer with a key has an entry is gate's, in hosts/gate/wireguard.nix,
-  # since the keys are.
+  # the proxies read it too, so a wrong entry fails every host here rather
+  # than only the one that reads it. The check that every peer with a key has
+  # an entry is gate's, in hosts/gate/wireguard.nix, since the keys are.
   vpn = segments.vpn;
+  # Strings alone, so a wrong value is reported by the checks below rather than
+  # by a type error.
+  isService = g: builtins.isString g && net.services ? ${g};
+  heldServices = held: lib.filter isService (lib.toList held);
   grantChecks = lib.concatLists (
-    lib.mapAttrsToList (peer: held: [
-      {
-        assertion = vpn.peers ? ${peer};
-        message = ''
-          net.segments.vpn.grants has an entry for "${peer}", which has no address
-          in net.segments.vpn.peers. The address is what gate's firewall
-          identifies the peer by, so the grant would match no one.
-        '';
-      }
-      {
-        assertion = builtins.isList held && lib.all (g: lib.elem g vpn.grantNames) held;
-        message = ''
-          net.segments.vpn.grants gives "${peer}" ${builtins.toJSON held}, but only
-          ${lib.concatStringsSep ", " vpn.grantNames} mean anything: the names in
-          net.segments.vpn.grantNames. An unknown grant would otherwise render
-          no rule and fail silently closed.
-        '';
-      }
-    ]) vpn.grants
+    lib.mapAttrsToList (
+      peer: held:
+      [
+        {
+          assertion = vpn.peers ? ${peer};
+          message = ''
+            net.segments.vpn.grants has an entry for "${peer}", which has no address
+            in net.segments.vpn.peers. The address is what gate's firewall
+            identifies the peer by, so the grant would match no one.
+          '';
+        }
+        {
+          assertion = builtins.isList held && lib.all (g: lib.elem g vpn.grantNames || isService g) held;
+          message = ''
+            net.segments.vpn.grants gives "${peer}" ${builtins.toJSON held}, but only
+            ${lib.concatStringsSep ", " vpn.grantNames} and the names in net.services
+            mean anything. An unknown grant would otherwise render no rule and
+            fail silently closed.
+          '';
+        }
+      ]
+      ++ lib.concatMap (name: [
+        {
+          assertion = (net.services.${name}.grantable or true) != false;
+          message = ''
+            net.segments.vpn.grants gives "${peer}" the service "${name}", which
+            net.services marks `grantable = false`: no tunnel peer may reach it.
+          '';
+        }
+        {
+          # An admin entry is the admin machines' alone, on the tunnel too. A
+          # peer is the device of the same name: forge's key and forge's
+          # reservation are one machine, so one name.
+          assertion =
+            (net.services.${name}.admin or false) != true || (devices.${peer}.admin or false) == true;
+          message = ''
+            net.segments.vpn.grants gives "${peer}" the admin service "${name}", but
+            net.devices does not mark "${peer}" admin.
+          '';
+        }
+      ]) (heldServices held)
+    ) vpn.grants
   );
 
   # An address as one number, for comparing against a pool's ends.
@@ -548,6 +574,14 @@ let
             is the service's label under the domain, so it must be lowercase
             letters, digits and hyphens, neither starting nor ending with a
             hyphen, and at most 63 characters. Rename the entry.
+          '';
+        }
+        {
+          assertion = !(lib.elem name segments.vpn.grantNames);
+          message = ''
+            net.services has an entry "${name}", which is also a name in
+            net.segments.vpn.grantNames. A tunnel grant of "${name}" would mean
+            both. Rename the entry.
           '';
         }
         {

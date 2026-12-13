@@ -70,15 +70,22 @@ let
     '';
   };
 
-  # The entry's segments, or an `admin` entry's admin devices on them.
+  # The entry's segments, or an `admin` entry's admin devices on them, and the
+  # tunnel peers granted it by name.
+  vpn = net.segments.vpn;
   allowed =
-    s:
-    if s.admin or false then
-      map (d: d.ip) (
-        lib.filter (d: (d.admin or false) && lib.elem d.segment s.segments) (lib.attrValues net.devices)
-      )
-    else
-      map (seg: net.segments.${seg}.subnet) s.segments;
+    name: s:
+    (
+      if s.admin or false then
+        map (d: d.ip) (
+          lib.filter (d: (d.admin or false) && lib.elem d.segment s.segments) (lib.attrValues net.devices)
+        )
+      else
+        map (seg: net.segments.${seg}.subnet) s.segments
+    )
+    ++ lib.mapAttrsToList (peer: _: vpn.peers.${peer}) (
+      lib.filterAttrs (_: held: lib.elem name held) vpn.grants
+    );
 
   # The service on loopback, over TLS to one that serves it itself. There its
   # certificate is self-signed, and proves nothing a check could rely on.
@@ -110,7 +117,7 @@ let
     value.logFormat = null;
     value.extraConfig = ''
       tls ${live}/cert.pem ${live}/key.pem
-      @allowed remote_ip ${toString (allowed s)}
+      @allowed remote_ip ${toString (allowed name s)}
       @probe {
         remote_ip ${collector}
         method GET
