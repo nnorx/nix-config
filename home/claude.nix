@@ -81,7 +81,7 @@ let
         lib.concatMap (p: [
           "Read(${p})"
           "Read(${p}/**)"
-        ]) policy.credentialPaths
+        ]) (policy.credentialPaths ++ policy.personalPaths)
       );
 
     # Keys under `env` rather than all of it, so variables set by hand
@@ -158,8 +158,9 @@ let
       # key is. On Linux a credentials deny and filesystem.denyRead become the
       # same bubblewrap mounts; the split keeps what is a secret apart from
       # what is a way out, the sockets in denyRead. ~/.ssh/agent stays there
-      # as well, as in forge's managed settings. Paths that do not exist are
-      # skipped.
+      # as well, as in forge's managed settings, and so do Nick's personal
+      # files (policy.personalPaths), which are not secrets. Paths that do not
+      # exist are skipped.
       #
       # No session needs them. git reaches GitHub over HTTPS and needs no
       # login, since pushes are Nick's (pr-handoff, outside the sandbox), and
@@ -175,7 +176,8 @@ let
           inherit path;
           mode = "deny";
         }) policy.credentialPaths;
-      filesystem.denyRead = policy.strict.filesystem.denyRead ++ config.claude-sandbox.extraDenyRead;
+      filesystem.denyRead =
+        policy.strict.filesystem.denyRead ++ policy.personalPaths ++ config.claude-sandbox.extraDenyRead;
 
       # Plain ssh ignores the sandbox's proxy, so it reaches nothing from
       # inside. fleet-ssh (home/ssh.nix) is the one command that runs

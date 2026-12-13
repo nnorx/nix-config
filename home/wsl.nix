@@ -17,12 +17,13 @@
   #               lib/claude-sandbox.nix, only links here.
   #
   # Hidden from commands only. The terminal, VS Code and Claude Code itself
-  # keep interop, Docker and WSLg. The Windows drives under /mnt/c stay
-  # readable: they hold no key, and with interop gone they are only files.
+  # keep interop, Docker and WSLg. Of the Windows drive, the users' folders
+  # are hidden too: their files, browser profiles and app data.
   claude-sandbox.extraDenyRead = [
     "/run/WSL"
     "/run/docker.sock"
     "/mnt/wsl"
     "/mnt/wslg"
+    "/mnt/c/Users"
   ];
 }
