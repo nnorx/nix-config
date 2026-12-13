@@ -1,4 +1,5 @@
-# WireGuard for remote peers: SSH into the fleet and filtered DNS from away.
+# WireGuard for remote peers: SSH, filtered DNS and granted web services from
+# away.
 #
 # The design, and why this is plain WireGuard rather than Tailscale or
 # Headscale, is "Inbound remote access" in docs/router.md. In short: gate has a
@@ -72,6 +73,13 @@ let
     };
   };
   ruledGrants = builtins.attrNames forwardRules ++ [ "internet" ];
+
+  # A grant naming a `services` entry opens its host's proxy, which admits the
+  # peer to that entry's site alone (modules/proxy.nix).
+  serviceRules = lib.mapAttrs (name: s: {
+    match = "ip daddr ${hostIp s.host} tcp dport 443 accept";
+    comment = "tunnel: ${name} through ${s.host}'s proxy";
+  }) net.services;
 
   withoutInternet = lib.filter (p: !(builtins.elem p (holding "internet"))) usablePeers;
 in
@@ -191,7 +199,9 @@ in
       )
 
       (lib.concatStrings (
-        lib.mapAttrsToList (grant: r: rulesFor (holding grant) r.match r.comment) forwardRules
+        lib.mapAttrsToList (grant: r: rulesFor (holding grant) r.match r.comment) (
+          forwardRules // serviceRules
+        )
       ))
 
       # Everything else from the tunnel would fall to the chain's default drop

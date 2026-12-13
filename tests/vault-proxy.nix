@@ -8,10 +8,10 @@
 # with lego swapped out, so its copy and reload run as they would on vault:
 # Caddy starts, a trusted source reaches Immich, uploads and opens its
 # websocket through it, the collector reaches its probe alone, another source
-# on servers gets a 403, an `admin` site answers the admin machines alone,
-# as does one whose service serves TLS itself under the site's name, core5's
-# HTTPS probes pass from the collector, and a renewed certificate is served
-# after a reload.
+# on servers gets a 403, a tunnel peer reaches the site it is granted alone,
+# an `admin` site answers the admin machines alone, as does one whose service
+# serves TLS itself under the site's name, core5's HTTPS probes pass from the
+# collector, and a renewed certificate is served after a reload.
 # A failed reload fails the unit and is tried again, a symlink to a root-only
 # file goes no further than lego's user could read, and a 502 logs no client.
 { net }:
@@ -33,7 +33,22 @@ let
   consolePort = 8099;
   tlsConsole = "tls-console.${domain}";
   tlsConsolePort = 8098;
+  # The console again, not admin: a site on vault the peer is not granted,
+  # refused by the grant rather than the admin rule.
+  openConsole = "open-console.${domain}";
+  # A peer granted photos alone, and one granted nothing.
+  vpn = net.segments.vpn;
+  granted = vpn.peers.forge;
+  ungranted = vpn.peers.phone;
   testNet = net // {
+    segments = net.segments // {
+      vpn = vpn // {
+        grants = {
+          forge = [ "photos" ];
+          phone = [ ];
+        };
+      };
+    };
     ports = net.ports // {
       console = consolePort;
       tlsConsole = tlsConsolePort;
@@ -50,6 +65,9 @@ let
       tls-console = console // {
         port = "tlsConsole";
         upstream = "https";
+      };
+      open-console = console // {
+        admin = false;
       };
     };
   };
@@ -143,7 +161,12 @@ in
         sopsStub
         ../modules/proxy.nix
         ../hosts/vault/immich.nix
-        (onWire [ vault.ip ] [ (lib.head (lib.splitString "/" net.segments.trusted.subnet)) ])
+        (onWire [ vault.ip ] (
+          map (s: lib.head (lib.splitString "/" s.subnet)) [
+            net.segments.trusted
+            vpn
+          ]
+        ))
       ];
       options.fleetAlerts = lib.mkOption {
         type = lib.types.attrsOf (lib.types.listOf lib.types.str);
@@ -245,6 +268,8 @@ in
             collector
             other
             admin
+            granted
+            ungranted
           ]
           [ ]
         )
@@ -253,6 +278,7 @@ in
         name
         console
         tlsConsole
+        openConsole
       ];
       environment.systemPackages = [ pkgs.openssl ];
       security.pki.certificateFiles = [ "${standIn pkgs}/ca.pem" ];
@@ -334,8 +360,16 @@ in
         assert status("${other}", "/api/server/ping") == "403"
         assert status("${other}", "/") == "403"
 
-    with subtest("an admin site serves the admin machines alone"):
+    with subtest("a tunnel peer reaches the site it is granted, and no other"):
+        assert json.loads(get("${granted}", "/api/server/ping", "-f")) == {"res": "pong"}
+        assert status("${ungranted}", "/api/server/ping") == "403"
         vault.wait_for_open_port(${toString consolePort}, "localhost")
+        assert client.succeed("curl -sf --interface ${trusted} https://${openConsole}/") == "console"
+        for site in ("${openConsole}", "${console}"):
+            code = client.succeed(f"curl -s --interface ${granted} -o /dev/null -w '%{{http_code}}' https://{site}/")
+            assert code == "403", (site, code)
+
+    with subtest("an admin site serves the admin machines alone"):
         site = "https://${console}/"
         assert client.succeed("curl -sf --interface ${admin} " + site) == "console"
         for source in ("${trusted}", "${other}"):

@@ -9,7 +9,7 @@
 # tunnel here is a plain NIC named as the tunnel, with the peers' addresses
 # behind it. WireGuard's own source check is not exercised: this covers the
 # firewall's half, which is the half the grants control.
-{ net }:
+{ net, lib }:
 let
   topology = import ./lib/gate-topology.nix { inherit net; };
   seg = net.segments;
@@ -18,6 +18,10 @@ let
   publicResolver = builtins.head net.publicResolvers;
   resolverIps = map (h: net.hosts.${h}.ip) net.resolvers;
   iotDevice = seg.iot.pool.first;
+  services = net.services;
+  serviceHosts = lib.unique (map (s: s.host) (builtins.attrValues services));
+  # The service hosts that are not resolvers, which `fleet` already stands in for.
+  webIps = map (h: net.hosts.${h}.ip) (lib.subtractLists net.resolvers serviceHosts);
   # Peers with a key, as gate's rules have: an address without one is reserved.
   peerNames = builtins.filter (p: vpn.peers ? ${p}) (
     builtins.attrNames (import ../lib/wireguard-keys.nix).peers
@@ -40,6 +44,14 @@ let
     ++ map (ip: row "ssh" ip 22 (has "ssh")) (resolverIps ++ [ vpn.gateway ])
     # Not 53, which is redirected to the fleet resolvers on the tunnel.
     ++ [ (row "internet" publicResolver 443 (has "internet")) ]
+    # gate opens a host's 443 for any service on it the peer holds; which
+    # site the peer then reaches is the proxy's, in vault-proxy.nix.
+    ++ lib.mapAttrsToList (
+      name: s:
+      row name net.hosts.${s.host}.ip 443 (
+        lib.any (n: has n && services.${n}.host == s.host) (builtins.attrNames services)
+      )
+    ) services
     ++ [ (row "not granted" iotDevice 22 false) ];
   expected = builtins.listToAttrs (
     map (peer: {
@@ -86,7 +98,7 @@ let
     };
 in
 # A new grant fails evaluation here until the rows above test it.
-assert covered == builtins.sort builtins.lessThan vpn.grantNames;
+assert covered == builtins.sort builtins.lessThan (vpn.grantNames ++ builtins.attrNames services);
 {
   name = "gate-tunnel";
 
@@ -122,6 +134,10 @@ assert covered == builtins.sort builtins.lessThan vpn.grantNames;
 
     fleet = topology.fleet;
 
+    # The other service hosts, firewall off like `fleet`, so a granted 443
+    # is refused here rather than dropped at gate.
+    web = topology.onServers webIps;
+
     # Firewall off, so a packet gate lets through is refused rather than
     # dropped here.
     iot = {
@@ -146,7 +162,7 @@ assert covered == builtins.sort builtins.lessThan vpn.grantNames;
 
     internet.wait_for_open_port(443)
     gate.wait_for_unit("nftables.service")
-    for m in [gate, internet, fleet, iot, *peers.values()]:
+    for m in [gate, internet, fleet, web, iot, *peers.values()]:
         m.wait_for_unit("network.target")
     for m in peers.values():
         m.wait_until_succeeds("ping -c1 -W1 ${vpn.gateway}", timeout=60)

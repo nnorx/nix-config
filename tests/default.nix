@@ -50,9 +50,15 @@ pkgs.lib.genAttrs
       test = import ./${name}.nix;
     in
     # Each test gets the arguments it names: most take `net`, grafana takes
-    # `unstable` too, sops-pq takes `sops-nix`, and deploy-agent takes none.
+    # `unstable` too, sops-pq takes `sops-nix`, gate-tunnel takes `lib`, and
+    # deploy-agent takes none.
     pkgs.testers.runNixOSTest (
-      test (builtins.intersectAttrs (builtins.functionArgs test) { inherit net unstable sops-nix; })
+      test (
+        builtins.intersectAttrs (builtins.functionArgs test) {
+          inherit net unstable sops-nix;
+          inherit (pkgs) lib;
+        }
+      )
     )
   )
 // {
