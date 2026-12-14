@@ -2,7 +2,8 @@
 # with no copy yet still resolves, by asking the root; once it has a copy, a
 # name under no TLD is answered NXDOMAIN with the root unreachable; a
 # transfer whose ZONEMD does not match its contents is refused, and the root
-# asked instead; and a restart starts from the last good copy on disk.
+# asked instead; and a restart starts from the last good copy on disk. Along
+# the way, upstream answers of loopback or IPv4-mapped addresses are dropped.
 #
 # `nix build .#checks.x86_64-linux.unbound-root-zone`. It needs KVM, which
 # forge's daemon has; CI's vm-tests job runs it on pull requests.
@@ -40,6 +41,8 @@ let
     a.root-servers.net. 518400 IN A   ${rootIp}
     www.example.        3600   IN A   ${exampleIp}
     mail.example.       3600   IN A   ${exampleIp}
+    loop.example.       3600   IN A   127.0.0.1
+    mapped.example.     3600   IN AAAA ::ffff:${exampleIp}
   '';
   digest = hostPkgs.writeText "zonemd.py" ''
     import sys
@@ -172,6 +175,11 @@ in
           assert address("www.example.") == "${exampleIp}"
           assert rcode("printer.") == "NXDOMAIN"
           root.wait_until_succeeds("journalctl -u bind.service | grep -qi 'query: printer IN A'")
+
+      with subtest("upstream answers of loopback or an ipv4-mapped address are refused"):
+          assert address("loop.example.") == ""
+          assert resolver.succeed("dig @127.0.0.1 mapped.example. AAAA +short").strip() == ""
+          root.succeed("journalctl -u bind.service | grep -qi 'query: mapped.example IN AAAA'")
 
       with subtest("once transferred, the copy answers with the root unreachable"):
           root.succeed("iptables -I nixos-fw -p tcp --dport 53 -j nixos-fw-accept")
