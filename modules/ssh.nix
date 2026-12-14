@@ -66,6 +66,9 @@ in
     # then the whole of revoking its key, for every login.
     authorizedKeysInHomedir = false;
 
+    # Ciphers, key exchange and MACs are NixOS's, which lead with the hybrid
+    # post-quantum exchange. sshd takes a keyword's first value, so they go
+    # here if ever set, never in extraConfig, which comes after.
     settings = {
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
@@ -74,11 +77,6 @@ in
       MaxAuthTries = 3;
       AllowUsers = [ hostname ];
     };
-    extraConfig = ''
-      KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org
-      Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com
-      MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
-    '';
   };
 
   # Lets sshd bind an address before any interface holds it. Without this a
