@@ -11,6 +11,5 @@
     ./fleet-deploy.nix # Deploys main to the Pis by day
     ./claude.nix # Claude Code settings + personal skills marketplace
     ./pr-handoff.nix # Publishes the PRs Claude prepares
-    ./agents-status.nix # What each background agent's branch needs next
   ];
 }
