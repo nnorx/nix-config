@@ -33,7 +33,7 @@ let
     net.ports.victoriaMetricsStore
     net.ports.victoriaLogs
     net.ports.opencloudInternal
-    (net.ports.opencloudInternal + 99)
+    net.ports.opencloudInternalLast
     443
   ];
 

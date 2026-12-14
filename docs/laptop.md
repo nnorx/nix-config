@@ -395,5 +395,6 @@ removed, so each OS has its own ESP and F12 chooses. Then:
   silently do nothing.
 - If the firmware forgot the NixOS entry, boot it from F12 and `nrb`. Put
   NixOS back first in the boot order.
-- sbctl enrolled Microsoft's 2023 KEK, so dbx updates still apply.
+- Microsoft can no longer update the KEK, since the platform key is ours.
+  sbctl enrolled its 2023 KEK, so dbx updates still apply.
 - Test kernel anti-cheat under our own platform key before relying on it.

@@ -157,7 +157,7 @@ in
       import shlex
       from urllib.parse import parse_qs, urlencode, urlparse
 
-      internal = range(${toString ports.opencloudInternal}, ${toString ports.opencloudInternal} + 100)
+      internal = range(${toString ports.opencloudInternal}, ${toString ports.opencloudInternalLast} + 1)
       allowed = {${toString ports.opencloud}, ${toString ports.opencloudLdap}} | set(internal)
       base = "https://${site}"
 
@@ -195,15 +195,25 @@ in
           vault.succeed("test -d /var/cache/opencloud")
 
       with subtest("every listener is on loopback, at the proxy's port, LDAP's or the block"):
-          # Each service in its own time: wait until the set stops growing.
-          vault.sleep(20)
-          lines = vault.succeed("ss -Htlnp | grep '\"opencloud\"'").strip().split("\n")
+          # Each service binds in its own time: read until two readings, 10 s
+          # apart, agree.
+          def listening():
+              lines = vault.succeed("ss -Htlnp | grep '\"opencloud\"'").strip().split("\n")
+              return {line.split()[3] for line in lines}
+          locals_ = listening()
+          for _ in range(12):
+              vault.sleep(10)
+              again = listening()
+              if again == locals_:
+                  break
+              locals_ = again
+          else:
+              raise AssertionError(f"listeners still changing after 120 s: {sorted(locals_)}")
           seen = set()
-          for line in lines:
-              local = line.split()[3]
+          for local in locals_:
               host, port = local.rsplit(":", 1)
-              assert host == "127.0.0.1", line
-              assert int(port) in allowed, line
+              assert host == "127.0.0.1", local
+              assert int(port) in allowed, local
               seen.add(int(port))
           assert ${toString ports.opencloud} in seen, seen
           print(f"{len(seen)} listeners: {sorted(seen)}")

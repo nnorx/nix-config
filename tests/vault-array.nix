@@ -8,12 +8,15 @@
 { ... }:
 let
   shared = [
-    "drive"
     "music"
     "phones"
   ];
-  # Its owner is Immich's to set (tests/vault-immich.nix).
-  taken = [ "photos" ];
+  # Their owners are Immich's and OpenCloud's to set (tests/vault-immich.nix,
+  # tests/vault-opencloud.nix).
+  taken = [
+    "photos"
+    "drive"
+  ];
   closed = [
     "backups"
     "snapshots"

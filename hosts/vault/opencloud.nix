@@ -81,10 +81,9 @@ let
   ++ lib.concatLists (
     lib.mapAttrsToList (s: ks: map (k: "${s}_${k}_ADDR") ([ "DEBUG" ] ++ ks)) kinds
   );
-  block = 100;
-  port = lib.listToAttrs (
-    lib.imap0 (i: s: lib.nameValuePair s (net.ports.opencloudInternal + i)) settings
-  );
+  first = net.ports.opencloudInternal;
+  last = net.ports.opencloudInternalLast;
+  port = lib.listToAttrs (lib.imap0 (i: s: lib.nameValuePair s (first + i)) settings);
   at = s: "127.0.0.1:${toString port.${s}}";
   nats = at "NATS_NATS";
 
@@ -106,14 +105,19 @@ in
 {
   assertions = [
     {
-      assertion = lib.length settings <= block;
-      message = "opencloud.nix lists more listeners than net.ports.opencloudInternal's hundred.";
+      assertion = lib.length settings <= last - first + 1;
+      message = "opencloud.nix lists more listeners than net.ports.opencloudInternal to opencloudInternalLast holds.";
     }
     {
-      assertion = lib.all (
-        n: n < net.ports.opencloudInternal || n >= net.ports.opencloudInternal + block
-      ) (lib.attrValues (removeAttrs net.ports [ "opencloudInternal" ]));
-      message = "A net.ports entry falls in the hundred from opencloudInternal, which OpenCloud's services take.";
+      assertion = lib.all (n: n < first || n > last) (
+        lib.attrValues (
+          removeAttrs net.ports [
+            "opencloudInternal"
+            "opencloudInternalLast"
+          ]
+        )
+      );
+      message = "A net.ports entry falls between opencloudInternal and opencloudInternalLast, which OpenCloud's services take.";
     }
   ];
 

@@ -199,7 +199,8 @@ ssh lifeline 'systemctl list-timers nixos-upgrade; journalctl -u nixos-upgrade -
 
 Each admin machine has its own key, generated on it, and
 [`lib/ssh-keys.nix`](lib/ssh-keys.nix) lists the public halves. Every host, the
-Pi installers and the recovery ISO trust exactly that list. The work Mac is deliberately not one.
+Pi installers and the recovery ISO trust exactly that list. The work Mac is
+deliberately not one.
 
 To add a machine, generate its key, with a passphrase, under the name every
 machine uses:
@@ -374,8 +375,9 @@ has them, and what to do when one fires.
 | `ratchets.yml` | Wednesdays 12:00 UTC | Opens a PR lowering `scripts/ratchets.json`'s caps to main's measure |
 
 **Run `nix run .#preflight` before pushing.** It is what `check.yml` runs. Its
-verdict, `routine`, `review` or `be there`, is advice and never fails the
-check ([`scripts/preflight-brief.jq`](scripts/preflight-brief.jq)).
+verdict, `routine`, `review` or `be there` (merge only when someone can be home
+while the Pis upgrade), is advice and never fails the check
+([`scripts/preflight-brief.jq`](scripts/preflight-brief.jq)).
 
 `cache.yml` exists because the Pis substitute or fail (`modules/baseline.nix`),
 and the fleet's own derivations are in no public cache. Its jobs also read

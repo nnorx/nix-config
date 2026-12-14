@@ -469,11 +469,12 @@
     navidrome = 4533;
 
     # OpenCloud, on vault's loopback (hosts/vault/opencloud.nix): its proxy,
-    # and each internal service at a number in the hundred from
-    # opencloudInternal, since their defaults take nodeExporter's and
+    # and each internal service at a number from opencloudInternal to
+    # opencloudInternalLast, since their defaults take nodeExporter's and
     # blackboxExporter's. Its LDAP's number is fixed in OpenCloud.
     opencloud = 9200;
     opencloudInternal = 9700;
+    opencloudInternalLast = 9799;
     opencloudLdap = 9236;
 
     # Drives' health logs (modules/smartctl.nix): on the collector's loopback,

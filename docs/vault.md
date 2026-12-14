@@ -247,25 +247,25 @@ forge's tunnel, runs only with the array mounted; after its first `nrs`,
 | Thumbnails, search index | `/var/cache/opencloud` | No |
 
 `state/config/opencloud.yaml` holds the JWT, machine-auth and transfer
-secrets, so they go wherever the array's snapshots and offsite copies go. Any
-account may make a public link; it opens only where the site does.
+secrets, so the backups carry them too. Any account may make a public link; it
+opens only where the site does.
 
-**Importing**, as OpenCloud's user, which alone sets its attributes, into a
-user's folder, there from their first login. The folder is watched:
+**Importing** into a user's folder, there from their first login, which
+OpenCloud watches:
 
 ```zsh
 sudo rsync -a --chown=opencloud:opencloud <from>/ /srv/drive/files/users/<user>/<folder>/
 ```
 
 **Restoring**: both folders from one snapshot, then the search index
-(`SEARCH_GRPC_ADDR` in `systemctl show -P Environment opencloud`):
+(`<address>`: `SEARCH_GRPC_ADDR` in `systemctl show -P Environment opencloud`):
 
 ```zsh
-systemctl stop opencloud
-rm -r /srv/drive/files /srv/drive/state
-cp -a --reflink=auto /srv/snapshots/drive.<time>/{files,state} /srv/drive/
-systemctl start opencloud
-sudo -u opencloud OC_CONFIG_DIR=/srv/drive/state/config opencloud search index --all-spaces --insecure --endpoint <port>
+sudo systemctl stop opencloud
+sudo rm -r /srv/drive/{files,state} /var/cache/opencloud
+sudo cp -a --reflink=auto /srv/snapshots/drive.<time>/{files,state} /srv/drive/
+sudo systemctl start opencloud
+sudo -u opencloud OC_CONFIG_DIR=/srv/drive/state/config opencloud search index --all-spaces --insecure --endpoint <address>
 ```
 
 **Logs**: Immich's, Navidrome's and OpenCloud's lines stay on vault, root's
