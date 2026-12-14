@@ -1,20 +1,19 @@
 # The security alerts in modules/log-alert-rules.nix, end to end in VMs: core4
-# writes each event's journal line itself, a refused sudo password, a fail2ban
-# ban and SSH logins as its own user, its upload carries the line to
-# VictoriaLogs on core5, and vmalert-logs raises the alert in Alertmanager,
-# routed to the receiver of its priority. A login from an admin machine, on
-# trusted or the tunnel, is HostUserLogin and waits its batch; one from
-# elsewhere is HostUserLoginUnknownSource and pushes at once. A login as diag
-# raises nothing, nor does fail2ban restoring a ban at start. A line under a
-# name the fleet lacks is JournalUnknownHost alone, and nothing pushed carries
-# that name or an address. JournalSilent's query names core4 while its upload
-# is stopped, and no host while both upload.
+# writes each event's journal line itself, a refused sudo password and SSH
+# logins as its own user, its upload carries the line to VictoriaLogs on core5,
+# and vmalert-logs raises the alert in Alertmanager, routed to the receiver of
+# its priority. A login from an admin machine, on trusted or the tunnel, is
+# HostUserLogin and waits its batch; one from elsewhere is
+# HostUserLoginUnknownSource and pushes at once. A login as diag raises
+# nothing. A line under a name the fleet lacks is JournalUnknownHost alone, and
+# nothing pushed carries that name or an address. JournalSilent's query names
+# core4 while its upload is stopped, and no host while both upload.
 #
 # `nix build .#checks.x86_64-linux.log-alerts`. It needs KVM, which forge's
 # daemon has; CI's vm-tests job runs it on pull requests.
 #
-# core4 takes modules/ssh.nix, modules/diag-login.nix and modules/fail2ban.nix
-# as every server does, with nixpkgs' stand-in keys. Alertmanager is the real
+# core4 takes modules/ssh.nix and modules/diag-login.nix as every server does,
+# with nixpkgs' stand-in keys. Alertmanager is the real
 # one, asked through its API, and pushes to a stub on core5 that writes down
 # each request; tests/alerting.nix follows a push out of the house. sops-nix is
 # a stand-in, as there. core5 also holds the login sources' addresses, which
@@ -57,9 +56,6 @@ let
 
   # JournalSilent's query over a minute, as 30 is too long to wait here.
   silent = builtins.replaceStrings [ "_time:30m" ] [ "_time:1m" ] exprs.JournalSilent;
-
-  # A banned address from TEST-NET-1, which no test machine holds.
-  banned = "192.0.2.10";
 
   sopsStub =
     { lib, pkgs, ... }:
@@ -196,7 +192,6 @@ in
           (onServers core4Ip)
           ../modules/ssh.nix
           ../modules/diag-login.nix
-          ../modules/fail2ban.nix
           ../modules/journal-upload.nix
         ];
         # modules/firewall.nix's, for this one interface.
@@ -291,15 +286,14 @@ in
     EXPRS = json.loads(${builtins.toJSON (builtins.toJSON exprs)})
     SILENT = ${builtins.toJSON silent}
     assert SILENT != EXPRS["JournalSilent"]
-    ADDRESSES = ["${core4Ip}", "${net.hosts.${collector}.ip}", "${banned}", "${adminIp}", "${adminVpnIp}", "${otherIp}"]
+    ADDRESSES = ["${core4Ip}", "${net.hosts.${collector}.ip}", "${adminIp}", "${adminVpnIp}", "${otherIp}"]
     LOGIN_SUMMARY = "Someone logged in to core4 as its own user over SSH"
 
     start_all()
     for unit in ("victorialogs", "vmauth-logs", "victoriametrics", "alertmanager", "vmalert-logs", "ntfy-stub"):
         collector.wait_for_unit(f"{unit}.service")
-    for unit in ("sshd", "fail2ban", "systemd-journal-upload"):
+    for unit in ("sshd", "systemd-journal-upload"):
         core4.wait_for_unit(f"{unit}.service")
-    core4.wait_until_succeeds("fail2ban-client status sshd", timeout=60)
     collector.wait_until_succeeds("ssh-keyscan ${core4Ip} | grep -q ssh-ed25519", timeout=60)
 
     with subtest("a login as diag is stored and raises nothing"):
@@ -315,17 +309,6 @@ in
         # The same evaluation saw diag's login.
         assert alerts("HostUserLogin") == [], alerts("HostUserLogin")
         assert alerts("HostUserLoginUnknownSource") == [], alerts("HostUserLoginUnknownSource")
-
-    with subtest("a fail2ban ban is Fail2banBan, at default priority"):
-        core4.succeed("fail2ban-client set sshd banip ${banned}")
-        print(core4.succeed("journalctl -u fail2ban --no-pager | grep -i ban"))
-        wait_alert("Fail2banBan", "warning", "warning", "fail2ban banned an address on core4.")
-
-    with subtest("fail2ban restoring a ban at start is not a new one"):
-        core4.succeed("systemctl restart fail2ban")
-        wait_stored("Restore Ban")
-        [r] = stats("Fail2banBan")
-        assert r["value"][1] == "1", r
 
     with subtest("a login from an admin machine is HostUserLogin alone, at low priority"):
         ssh("/etc/admin-key", "core4", "${adminIp}")

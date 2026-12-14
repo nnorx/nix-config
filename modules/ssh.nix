@@ -76,6 +76,9 @@ in
       X11Forwarding = false;
       MaxAuthTries = 3;
       AllowUsers = [ hostname ];
+      # Each connection and each refused key in the journal, not only the
+      # logins that succeed, so VictoriaLogs holds them too.
+      LogLevel = "VERBOSE";
     };
   };
 

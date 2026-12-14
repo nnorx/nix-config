@@ -18,7 +18,6 @@ in
     ../../modules/ssh.nix
     ../../modules/diag-login.nix
     ../../modules/firewall.nix
-    ../../modules/fail2ban.nix
     ../../modules/net-assertions.nix
     ../../modules/host-status.nix
     ../../modules/node-exporter.nix
