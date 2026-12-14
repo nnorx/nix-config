@@ -48,8 +48,9 @@ in
         # Outside the group, as diag is.
         diag.isNormalUser = true;
       };
-      # A missing drive is given up on in seconds, not the default 90.
-      systemd.settings.Manager.DefaultDeviceTimeoutSec = lib.mkForce "10s";
+      # A missing drive is given up on in 30s, not the default 90. A present
+      # one can take 10s to open and scan, so less fails at random.
+      systemd.settings.Manager.DefaultDeviceTimeoutSec = lib.mkForce "30s";
     };
 
   testScript = ''
