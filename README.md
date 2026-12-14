@@ -110,9 +110,8 @@ scripts/               What the apps run
 | [privacy.md](docs/privacy.md) | What leaves the house, per host and service, and what keeps it narrow |
 | [keys.md](docs/keys.md) | Every key, token and password hash: what each unlocks, rotating it, rebuilding forge |
 
-Plans for what is not built yet are design docs in Linear, one per project.
-A Claude session reads them from `~/.local/state/night-shift/projects/`, in
-the form a doc draft takes (docs/night-shift.md).
+Plans for what is not built yet are design docs in Linear, one per project
+(docs/night-shift.md).
 
 ## Deploying
 
@@ -200,8 +199,8 @@ ssh lifeline 'systemctl list-timers nixos-upgrade; journalctl -u nixos-upgrade -
 
 Each admin machine has its own key, generated on it, and
 [`lib/ssh-keys.nix`](lib/ssh-keys.nix) lists the public halves. Every host, the
-Pi installers and the recovery ISO trust exactly that list. Today it is WSL and
-forge. The work Mac is deliberately not one.
+Pi installers and the recovery ISO trust exactly that list. The work Mac is
+deliberately not one.
 
 To add a machine, generate its key, with a passphrase, under the name every
 machine uses:
@@ -211,10 +210,9 @@ ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_pis -C nick@<machine>
 ```
 
 Add the `.pub` line to `lib/ssh-keys.nix` and merge. The Pis pick it up that
-night, and gate needs `nrs`. Revoking a machine is deleting its line the same
-way. sshd reads keys from the lists in `lib/` alone, never from a login's own
-`~/.ssh/authorized_keys` (`modules/ssh.nix`), so deleting a line is the whole
-of revoking that key, for every login.
+night, and gate needs `nrs`. Revoking a machine is deleting its line: sshd
+reads keys from `lib/` alone, never from `~/.ssh/authorized_keys`
+(`modules/ssh.nix`).
 
 A machine that deploys the Pis by day also gets a key for their deploy login
 (`modules/deploy-agent.nix`), which can start the nightly upgrade, reboot, or
@@ -369,18 +367,17 @@ has them, and what to do when one fires.
 |---|---|---|
 | `check.yml` | PR, and push to `main` | `nix run .#preflight`, and its brief on what the change touches in the run's summary. Its flake check runs beside the rest as `flake-check`, on a runner of its own |
 | `check.yml`, `build-etc` | PR | Builds every fleet host's `/etc`, on a runner of its own architecture, so a script that fails shellcheck or a ruleset that fails its check turns the PR red instead of `cache.yml` after merge. `/etc` has every service script and unit |
-| `check.yml`, `vm-tests` | PR | Builds, and so runs, every NixOS VM test in the flake's `checks.x86_64-linux`, each on a runner of its own with KVM and reported as its own check, `vm-tests (<name>)`. They cover gate's firewall and DNS rules and its exporters, the resolvers' DNS metrics, and forge's DNS away from home, and `check` only evaluates them, so without this a change that breaks one merges green. A test whose inputs the PR leaves alone is copied from Cachix rather than run |
+| `check.yml`, `vm-tests` | PR | Builds, and so runs, every NixOS VM test in the flake's `checks.x86_64-linux`, each on a runner of its own with KVM and reported as its own check, `vm-tests (<name>)`. `check` only evaluates them, so without this a change that breaks one merges green. A test whose inputs the PR leaves alone is copied from Cachix rather than run |
 | `cache.yml` | push to `main` | Builds every Pi's system closure on native aarch64 runners, pushes to Cachix |
 | `cache-vm-tests.yml` | push to `main` | Builds every VM test and pushes the results to Cachix, for `vm-tests` to copy. Separate from `cache.yml`, so a flaky test cannot turn the Pis' cache run red |
 | `update-flake.yml` | Mondays 12:00 UTC | Opens a PR bumping `flake.lock` |
 | `image-updates.yml` | Tuesdays 12:00 UTC | Keeps an `images` issue open while a pinned container image is behind its registry |
 | `ratchets.yml` | Wednesdays 12:00 UTC | Opens a PR lowering `scripts/ratchets.json`'s caps to main's measure |
 
-**Run `nix run .#preflight` before pushing.** It is what `check.yml` runs, and
-ends on a verdict per change: `routine`, `review`, or `be there`, for a change
-to merge only when someone can be home while the Pis upgrade. The verdict is
-advice and never fails the check. The rules are in
-[`scripts/preflight-brief.jq`](scripts/preflight-brief.jq).
+**Run `nix run .#preflight` before pushing.** It is what `check.yml` runs. Its
+verdict, `routine`, `review` or `be there` (merge only when someone can be home
+while the Pis upgrade), is advice and never fails the check
+([`scripts/preflight-brief.jq`](scripts/preflight-brief.jq)).
 
 `cache.yml` exists because the Pis substitute or fail (`modules/baseline.nix`),
 and the fleet's own derivations are in no public cache. Its jobs also read
@@ -418,10 +415,9 @@ system, so a rebuild applies it.
 
 Package lists live in `home/common-tools.nix` and `home/dev-tools.nix`.
 
-Per-project toolchains are not here. Each project carries its own `flake.nix`
-and an `.envrc` with `use flake`, and direnv with nix-direnv loads it on `cd`,
-so a project pins its own versions without touching every machine's profile.
-Run `direnv allow` once in a fresh clone.
+Per-project toolchains are each project's own `flake.nix`, which direnv loads
+on `cd` from an `.envrc` with `use flake`. Run `direnv allow` once in a fresh
+clone.
 
 ## Commands
 

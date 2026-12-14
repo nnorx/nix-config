@@ -37,12 +37,15 @@ let
   # and its admin APIs take a key besides (modules/metrics.nix). The log
   # store's own port is refused likewise, so diag queries it through the
   # vmauth at victoriaLogsQuery, which passes reads alone (modules/logs.nix).
-  # Immich, its machine learning and Navidrome, on vault, are refused as well:
-  # the photo and music libraries are their own users' to read, through their
-  # own logins. The rest run
-  # on core5 alone (modules/alerting.nix, modules/blackbox.nix,
-  # modules/metrics.nix, modules/logs.nix); the ports are refused on every
-  # host so that the rule is one rule everywhere.
+  # Immich, its machine learning, Navidrome and OpenCloud, on vault, are
+  # refused as well: the photo, music and drive libraries are their own users'
+  # to read, through their own logins. OpenCloud's internal services take the
+  # numbers opencloudInternal to opencloudInternalLast (opencloud.nix). 443
+  # is each proxy's (modules/proxy.nix), which admits the host's own address,
+  # so diag reaches no site through it. The rest run on core5 alone
+  # (modules/alerting.nix, modules/blackbox.nix, modules/metrics.nix,
+  # modules/logs.nix); the ports are refused on every host so that the rule
+  # is one rule everywhere.
   refusedPorts = [
     net.ports.alertmanager
     net.ports.vmalert
@@ -53,7 +56,12 @@ let
     net.ports.immich
     net.ports.immichMachineLearning
     net.ports.navidrome
+    net.ports.opencloud
+    net.ports.opencloudLdap
+    443
   ];
+  first = toString net.ports.opencloudInternal;
+  last = toString net.ports.opencloudInternalLast;
 
   # The chain diag's traffic jumps to, in each firewall's form. Traffic on a
   # connection already open passes, so the rule decides only what diag
@@ -62,10 +70,18 @@ let
   # "connection refused" rather than a timeout, and TCP gets the reset a
   # closed port sends.
   chain = "diag-output";
-  iptablesPorts = lib.concatMapStringsSep "," toString refusedPorts;
-  nftPorts = lib.concatMapStringsSep ", " toString refusedPorts;
+  iptablesPorts = lib.concatMapStringsSep "," toString refusedPorts + ",${first}:${last}";
+  nftPorts = lib.concatMapStringsSep ", " toString refusedPorts + ", ${first}-${last}";
 in
 {
+  # Past it, the Pis' rule fails only when their firewall starts.
+  assertions = [
+    {
+      assertion = lib.length refusedPorts + 2 <= 15;
+      message = "modules/diag-login.nix refuses more ports than one iptables multiport rule takes (15, the range counting as two).";
+    }
+  ];
+
   users.users.diag = {
     isNormalUser = true;
     extraGroups = [ "systemd-journal" ];

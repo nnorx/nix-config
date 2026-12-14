@@ -389,19 +389,12 @@ has settled.
 ## Windows, later
 
 Windows goes on its own drive in the 2230 slot, installed with the 2 TB drive
-removed, so each OS has its own ESP and the F12 menu chooses between them. On
-the NixOS side:
+removed, so each OS has its own ESP and F12 chooses. Then:
 
-- **Re-check the GPU bus IDs** once the second drive is in. They can move, and
-  a stale value makes offload silently do nothing.
-- Drive renaming is harmless: NixOS finds its partitions by label, not by
-  `nvme0n1`.
-- If the firmware forgets the NixOS boot entry while the drive is out, boot it
-  from F12, and `nrb` re-registers it. Put NixOS back first in the boot order;
-  the Windows installer puts itself there.
-- Microsoft can no longer update the KEK itself, because the platform key is
-  ours. sbctl already enrolled the 2023 KEK, and dbx updates, which only need
-  Microsoft's KEK, still apply.
-- Unverified: whether kernel anti-cheat accepts Secure Boot with our own
-  platform key. Reports say it only checks that Secure Boot is on. Test before
-  relying on it.
+- **Re-check the GPU bus IDs.** They can move, and a stale value makes offload
+  silently do nothing.
+- If the firmware forgot the NixOS entry, boot it from F12 and `nrb`. Put
+  NixOS back first in the boot order.
+- Microsoft can no longer update the KEK, since the platform key is ours.
+  sbctl enrolled its 2023 KEK, so dbx updates still apply.
+- Test kernel anti-cheat under our own platform key before relying on it.

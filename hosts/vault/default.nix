@@ -17,6 +17,7 @@
     (import ./offsite.nix { })
     ./immich.nix
     ./navidrome.nix
+    ./opencloud.nix
     ./library-journal.nix
     ../../modules/proxy.nix
     ../../modules/deploy-guard.nix

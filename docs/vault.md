@@ -233,5 +233,40 @@ logins' passwords in the database: one restored without it refuses every
 login until each is set again with `navidrome-cli user edit -u <user>
 --set-password`.
 
-**Logs**: Immich's and Navidrome's lines stay on vault, root's alone:
-`sudo journalctl --namespace=library -u <unit>`.
+## Drive
+
+OpenCloud (opencloud.nix), at `https://drive.<domain>` from trusted and
+forge's tunnel, runs only with the array mounted; after its first `nrs`,
+`sudo systemctl start opencloud`. The `admin` login's first password is
+`opencloud-admin-password` in sops.
+
+| What | Where | Backed up |
+|---|---|---|
+| Files, metadata in extended attributes | `/srv/drive/files` | Yes |
+| Accounts, shares, Spaces, config | `/srv/drive/state` | Yes |
+| Thumbnails, search index | `/var/cache/opencloud` | No |
+
+`state/config/opencloud.yaml` holds the JWT, machine-auth and transfer
+secrets, so the backups carry them too. Any account may make a public link; it
+opens only where the site does.
+
+**Importing** into a user's folder, there from their first login, which
+OpenCloud watches:
+
+```zsh
+sudo rsync -a --chown=opencloud:opencloud <from>/ /srv/drive/files/users/<user>/<folder>/
+```
+
+**Restoring**: both folders from one snapshot, then the search index
+(`<address>`: `SEARCH_GRPC_ADDR` in `systemctl show -P Environment opencloud`):
+
+```zsh
+sudo systemctl stop opencloud
+sudo rm -r /srv/drive/{files,state} /var/cache/opencloud
+sudo cp -a --reflink=auto /srv/snapshots/drive.<time>/{files,state} /srv/drive/
+sudo systemctl start opencloud
+sudo -u opencloud OC_CONFIG_DIR=/srv/drive/state/config opencloud search index --all-spaces --insecure --endpoint <address>
+```
+
+**Logs**: Immich's, Navidrome's and OpenCloud's lines stay on vault, root's
+alone: `sudo journalctl --namespace=library -u <unit>`.

@@ -150,12 +150,10 @@ sudo "$(nix build --no-link --print-out-paths nixpkgs#raspberrypi-eeprom)/bin/rp
 restart. Keeping the SD in the order rather than removing it is what makes a
 failed NVMe boot fall through to a working system instead of to nothing.
 
-Two things worth knowing before running that. `--apply` also flashes the
-bootloader image shipped with the nixpkgs package, so it upgrades the firmware
-as well as the config; that is the same thing `rpi-eeprom-update` does, but it
-is a larger change than the one line in the diff. And `sudo` has no Nix in its
-PATH, which is why the store path is resolved by the `$( )` first and `sudo` is
-handed an absolute path.
+`--apply` also flashes the nixpkgs package's bootloader image, upgrading the
+firmware as `rpi-eeprom-update` does: a larger change than the diff's one line.
+`sudo` has no Nix in its PATH, so the `$( )` resolves the store path first and
+`sudo` gets an absolute path.
 
 ## Migrating a Pi to NVMe
 

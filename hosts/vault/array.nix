@@ -24,12 +24,14 @@ let
   # root's. `diag`, outside the `array` group, reads none. `top` is the
   # volume's top level, where btrbk reaches the subvolumes.
   shared = [
-    "drive"
     "music"
     "phones"
   ];
-  # Immich (immich.nix).
-  taken = [ "photos" ];
+  # Immich (immich.nix) and OpenCloud (opencloud.nix).
+  taken = [
+    "photos"
+    "drive"
+  ];
   closed = [
     "backups"
     "snapshots"

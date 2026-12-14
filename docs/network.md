@@ -172,8 +172,8 @@ Each `services` entry (`lib/net.nix`) is `https://<name>.<domain>`, the domain
 being `services-domain` in sops. `modules/proxy.nix` serves them:
 
 - **Caddy** on the host's LAN address and 443, passing a site's `segments`,
-  tunnel peers granted it, and the collector's GET of its `probe`, to the
-  service; else 403. No access log; errors omit the request.
+  tunnel peers granted it, the host itself, and the collector's GET of its
+  `probe`, to the service; else 403. No access log; errors omit the request.
   `upstream = "https"` speaks TLS to it, the certificate unchecked.
 - **One certificate**, `*.<domain>`, from Let's Encrypt over DNS-01, renewed
   by `services-certificate` (lego), checked through `net.publicResolvers`,

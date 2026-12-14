@@ -144,6 +144,7 @@
           "internet"
           "photos"
           "music"
+          "drive"
         ];
         phone = [ ];
       };
@@ -467,6 +468,15 @@
     # Navidrome, on vault's loopback (hosts/vault/navidrome.nix).
     navidrome = 4533;
 
+    # OpenCloud, on vault's loopback (hosts/vault/opencloud.nix): its proxy,
+    # and each internal service at a number from opencloudInternal to
+    # opencloudInternalLast, since their defaults take nodeExporter's and
+    # blackboxExporter's. Its LDAP's number is fixed in OpenCloud.
+    opencloud = 9200;
+    opencloudInternal = 9700;
+    opencloudInternalLast = 9799;
+    opencloudLdap = 9236;
+
     # Drives' health logs (modules/smartctl.nix): on the collector's loopback,
     # and on each other driveHealthTarget's address.
     smartctlExporter = 9633;
@@ -511,6 +521,13 @@
       port = "navidrome";
       segments = [ "trusted" ];
       probe = "/ping";
+      backup = "array";
+    };
+    drive = {
+      host = "vault";
+      port = "opencloud";
+      segments = [ "trusted" ];
+      probe = "/status.php";
       backup = "array";
     };
     unifi = {

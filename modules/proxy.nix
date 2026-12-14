@@ -70,8 +70,10 @@ let
     '';
   };
 
-  # The entry's segments, or an `admin` entry's admin devices on them, and the
-  # tunnel peers granted it by name.
+  # The entry's segments, or an `admin` entry's admin devices on them, the
+  # tunnel peers granted it by name, and the host itself, since a service may
+  # call its own name, as OpenCloud checks its logins. Every upstream is on
+  # the host's loopback already; diag is refused 443 (modules/diag-login.nix).
   vpn = net.segments.vpn;
   allowed =
     name: s:
@@ -85,7 +87,8 @@ let
     )
     ++ lib.mapAttrsToList (peer: _: vpn.peers.${peer}) (
       lib.filterAttrs (_: held: lib.elem name held) vpn.grants
-    );
+    )
+    ++ [ host.ip ];
 
   # The service on loopback, over TLS to one that serves it itself. There its
   # certificate is self-signed, and proves nothing a check could rely on.
