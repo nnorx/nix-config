@@ -5,10 +5,12 @@
 # the proxy serves the probe to the collector and the site to trusted and the
 # tunnel peer granted it, a file uploaded as the admin lands as a plain file
 # under the posix root, and one written there from outside shows in
-# OpenCloud. Neither stand-in is in any journal line, and the domain is in
-# none of the store paths the host's closure holds. Restored from its two
-# folders alone, it serves the same files to the same login, and its search
-# index rebuilds as docs/vault.md has it.
+# OpenCloud. From vault itself its discovery and keys answer through the
+# proxy, which diag is refused, and an OIDC login as the web page makes it
+# gets a token that opens the files. Neither stand-in is in any journal line,
+# and the domain is in none of the store paths the host's closure holds.
+# Restored from its two folders alone, it serves the same files to the same
+# login, and its search index rebuilds as docs/vault.md has it.
 #
 # The array's drive subvolume is an ext4 disk that appears once formatted.
 # Basic auth is on for this node alone, so the upload needs no browser login.
@@ -31,8 +33,9 @@ let
     vpn.peers.phone
   ];
 
-  # The secrets, encrypted to a stand-in key at build time, and a
-  # certificate for the domain's wildcard.
+  # The secrets, encrypted to a stand-in key at build time, and a root and a
+  # certificate for the domain's wildcard, which OpenCloud checks when it
+  # calls its own name.
   fixtures =
     hostPkgs.runCommand "vault-opencloud-fixtures"
       {
@@ -47,9 +50,13 @@ let
         age-keygen -o host.key 2>/dev/null
         printf 'services-domain: ${domain}\nservices-dns-token: stand-in\nopencloud-admin-password: ${password}\n' >secrets.yaml
         sops --encrypt --age "$(age-keygen -y host.key)" --in-place secrets.yaml
-        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-          -keyout key.pem -out cert.pem -subj '/CN=*.${domain}' -days 3650 \
-          -addext 'subjectAltName=DNS:*.${domain}' 2>/dev/null
+        ec="-newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes"
+        openssl req -x509 $ec -keyout ca.key -out ca.pem -subj /CN=stand-in -days 3650 \
+          -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign 2>/dev/null
+        printf 'subjectAltName=DNS:*.${domain}\nextendedKeyUsage=serverAuth\n' >ext
+        openssl req $ec -keyout key.pem -out leaf.csr -subj '/CN=*.${domain}' 2>/dev/null
+        openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -set_serial 1 -days 3650 -extfile ext -out cert.pem 2>/dev/null
+        rm ca.key leaf.csr ext
       '';
 in
 {
@@ -58,6 +65,7 @@ in
   node.specialArgs = {
     inherit net;
     hostname = "vault";
+    diagPubKeys = [ ];
   };
 
   nodes.vault =
@@ -66,6 +74,7 @@ in
       imports = [
         sops-nix.nixosModules.sops
         ../modules/proxy.nix
+        ../modules/diag-login.nix
         ../hosts/vault/opencloud.nix
         ../hosts/vault/library-journal.nix
       ];
@@ -86,6 +95,7 @@ in
         };
 
         services.opencloud.environment.PROXY_ENABLE_BASIC_AUTH = lib.mkForce "true";
+        systemd.services.opencloud.environment.SSL_CERT_FILE = "${fixtures}/ca.pem";
 
         # The array is btrbk's; lego reaches no CA here.
         environment.etc."btrbk/array.conf".text = "";
@@ -140,19 +150,33 @@ in
     in
     ''
       # ${unleaked}
+      import base64
+      import hashlib
+      import json
+      import secrets
+      import shlex
+      from urllib.parse import parse_qs, urlencode, urlparse
+
       internal = range(${toString ports.opencloudInternal}, ${toString ports.opencloudInternal} + 100)
       allowed = {${toString ports.opencloud}, ${toString ports.opencloudLdap}} | set(internal)
+      base = "https://${site}"
 
       def curl(source, path, *args):
           return vault.succeed(
               f"curl -s --interface {source} --resolve ${site}:443:${vault.ip}"
-              f" --cacert ${fixtures}/cert.pem {' '.join(args)} https://${site}{path}"
+              f" --cacert ${fixtures}/ca.pem {' '.join(args)} {shlex.quote(base + path)}"
           )
 
       def status(source, path, *args):
           return curl(source, path, "-o /dev/null -w '%{http_code}'", *args)
 
       vault.wait_for_unit("multi-user.target")
+      # vault's resolvers answer the site's name; here a hosts line, written at
+      # run time, so the domain stays out of the store.
+      vault.succeed(
+          "cp --remove-destination $(readlink -f /etc/hosts) /etc/hosts",
+          "echo '${vault.ip} ${site}' >>/etc/hosts",
+      )
 
       with subtest("no array: OpenCloud waits, and nothing is written beneath"):
           vault.wait_until_fails("systemctl list-jobs | grep -q drive", timeout=60)
@@ -212,10 +236,54 @@ in
       with subtest("a file written into a user's folder from outside shows in OpenCloud"):
           vault.succeed("echo witness-import | runuser -u opencloud -- tee /srv/drive/files/users/admin/imported.txt")
           vault.wait_until_succeeds(
-              "curl -sf --interface ${trusted} --resolve ${site}:443:${vault.ip} --cacert ${fixtures}/cert.pem"
+              "curl -sf --interface ${trusted} --resolve ${site}:443:${vault.ip} --cacert ${fixtures}/ca.pem"
               " -u admin:${password} https://${site}/remote.php/webdav/imported.txt | grep -qx witness-import",
               timeout=60,
           )
+
+      with subtest("from vault itself, its discovery and keys answer through the proxy, and diag is refused"):
+          discovery = json.loads(curl("${vault.ip}", "/.well-known/openid-configuration", "-f"))
+          assert discovery["issuer"] == base, discovery["issuer"]
+          keys = json.loads(curl("${vault.ip}", urlparse(discovery["jwks_uri"]).path, "-f"))
+          assert keys["keys"], keys
+          code, out = vault.execute(
+              "runuser -u diag -- curl -sSv --max-time 10 -o /dev/null --resolve ${site}:443:${vault.ip}"
+              " --cacert ${fixtures}/ca.pem https://${site}/status.php 2>&1"
+          )
+          assert code == 7 and "Connection refused" in out, out
+
+      with subtest("an OIDC login as the web page makes it, and its token opens the files"):
+          redirect = base + "/oidc-callback.html"
+          scope = "openid profile email"
+          verifier = secrets.token_urlsafe(48)
+          challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+          hello = {"scope": scope, "client_id": "web", "redirect_uri": redirect, "flow": "oidc"}
+          body = json.dumps({"params": ["admin", "${password}", "1"], "hello": hello})
+          vault.succeed(f"echo {shlex.quote(body)} >/tmp/logon.json")
+          logon = curl(
+              "${trusted}", "/signin/v1/identifier/_/logon", "-f -c /tmp/jar",
+              "-H 'Kopano-Konnect-XSRF: 1'", f"-H 'Origin: {base}'",
+              "-H 'Content-Type: application/json'", "--data-binary @/tmp/logon.json",
+          )
+          assert json.loads(logon)["success"], logon
+          query = urlencode({
+              "client_id": "web", "response_type": "code", "redirect_uri": redirect, "scope": scope,
+              "state": "witness", "code_challenge": challenge, "code_challenge_method": "S256", "prompt": "none",
+          })
+          path = urlparse(discovery["authorization_endpoint"]).path
+          location = curl("${trusted}", f"{path}?{query}", "-b /tmp/jar -o /dev/null -w '%{redirect_url}'")
+          code = parse_qs(urlparse(location).query).get("code")
+          assert code, location
+          form = urlencode({
+              "grant_type": "authorization_code", "code": code[0], "redirect_uri": redirect,
+              "client_id": "web", "code_verifier": verifier,
+          })
+          path = urlparse(discovery["token_endpoint"]).path
+          token = json.loads(curl("${trusted}", path, "-f", f"--data {shlex.quote(form)}"))["access_token"]
+          bearer = f"-H 'Authorization: Bearer {token}'"
+          me = json.loads(curl("${trusted}", "/graph/v1.0/me", "-f", bearer))
+          assert me["onPremisesSamAccountName"] == "admin", me
+          assert curl("${trusted}", "/remote.php/webdav/upload.txt", "-f", bearer).strip() == "witness-upload"
 
       with subtest("restored from its two folders alone, it serves the same files to the same login"):
           vault.succeed(
@@ -226,7 +294,7 @@ in
               "systemctl start opencloud",
           )
           vault.wait_until_succeeds(
-              "curl -sf --interface ${trusted} --resolve ${site}:443:${vault.ip} --cacert ${fixtures}/cert.pem"
+              "curl -sf --interface ${trusted} --resolve ${site}:443:${vault.ip} --cacert ${fixtures}/ca.pem"
               " -u admin:${password} https://${site}/remote.php/webdav/upload.txt | grep -qx witness-upload",
               timeout=120,
           )

@@ -23,7 +23,7 @@ let
 
   # What the stand-ins listen on: one port diag may query, and some it may
   # not, from the list modules/diag-login.nix refuses, OpenCloud's range
-  # by its ends.
+  # by its ends, and the proxies' 443.
   queryPort = net.ports.victoriaMetrics;
   refusedPorts = [
     net.ports.alertmanager
@@ -34,6 +34,7 @@ let
     net.ports.victoriaLogs
     net.ports.opencloudInternal
     (net.ports.opencloudInternal + 99)
+    443
   ];
 
   # An HTTP server on every address, IPv4 and IPv6, at `port`.
@@ -43,6 +44,7 @@ let
       ExecStart = "${pkgs.python3}/bin/python3 -m http.server --bind :: ${toString port}";
       WorkingDirectory = "/var/empty";
       DynamicUser = true;
+      AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
     };
   };
 
@@ -258,7 +260,8 @@ in
                   diag(curl + url.format(${toString queryPort}), host=host)
 
           with subtest(f"{name}: diag is refused the alerting, probe and store ports on loopback"):
-              for url in refused:
+              # The host's own address is on loopback too, where its proxy listens.
+              for url in refused + [f"http://{host}:443/"]:
                   out = diag(curl + url, code=7, host=host)
                   assert "Connection refused" in out, out
 

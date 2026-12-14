@@ -238,26 +238,27 @@ login until each is set again with `navidrome-cli user edit -u <user>
 OpenCloud (opencloud.nix), at `https://drive.<domain>` from trusted and
 forge's tunnel, runs only with the array mounted; after its first `nrs`,
 `sudo systemctl start opencloud`. The `admin` login's first password is
-`opencloud-admin-password` in sops. Nothing leaves vault on its account.
+`opencloud-admin-password` in sops.
 
 | What | Where | Backed up |
 |---|---|---|
-| Files, by user and Space, metadata in extended attributes | `/srv/drive/files` | Yes |
-| Accounts, shares, Spaces, the generated keys | `/srv/drive/state` | Yes |
+| Files, metadata in extended attributes | `/srv/drive/files` | Yes |
+| Accounts, shares, Spaces, config | `/srv/drive/state` | Yes |
 | Thumbnails, search index | `/var/cache/opencloud` | No |
 
-A user's folder exists from their first login. Any account may make a public
-link, which opens only where the site does.
+`state/config/opencloud.yaml` holds the JWT, machine-auth and transfer
+secrets, so they go wherever the array's snapshots and offsite copies go. Any
+account may make a public link; it opens only where the site does.
 
-**Importing**: as OpenCloud's user, which alone sets its attributes. The
-folder is watched, so files show at once:
+**Importing**, as OpenCloud's user, which alone sets its attributes, into a
+user's folder, there from their first login. The folder is watched:
 
 ```zsh
 sudo rsync -a --chown=opencloud:opencloud <from>/ /srv/drive/files/users/<user>/<folder>/
 ```
 
-**Restoring**: both folders from one snapshot, then the search index, whose
-port is `SEARCH_GRPC_ADDR` in `systemctl show -P Environment opencloud`:
+**Restoring**: both folders from one snapshot, then the search index
+(`SEARCH_GRPC_ADDR` in `systemctl show -P Environment opencloud`):
 
 ```zsh
 systemctl stop opencloud

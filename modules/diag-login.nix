@@ -40,10 +40,12 @@ let
   # Immich, its machine learning, Navidrome and OpenCloud, on vault, are
   # refused as well: the photo, music and drive libraries are their own users'
   # to read, through their own logins. OpenCloud's internal services take the
-  # hundred numbers from opencloudInternal (hosts/vault/opencloud.nix). The
-  # rest run on core5 alone (modules/alerting.nix, modules/blackbox.nix,
-  # modules/metrics.nix, modules/logs.nix); the ports are refused on every
-  # host so that the rule is one rule everywhere.
+  # hundred numbers from opencloudInternal (hosts/vault/opencloud.nix). 443
+  # is each proxy's (modules/proxy.nix), which admits the host's own address,
+  # so diag reaches no site through it. The rest run on core5 alone
+  # (modules/alerting.nix, modules/blackbox.nix, modules/metrics.nix,
+  # modules/logs.nix); the ports are refused on every host so that the rule
+  # is one rule everywhere.
   refusedPorts = [
     net.ports.alertmanager
     net.ports.vmalert
@@ -56,6 +58,7 @@ let
     net.ports.navidrome
     net.ports.opencloud
     net.ports.opencloudLdap
+    443
   ];
   internal = net.ports.opencloudInternal;
 
