@@ -97,8 +97,12 @@
   # Qt to match the desktop's theme, and finds Qt's plugins through the
   # session's QT_PLUGIN_PATH, which holds Plasma's. A Brave built against
   # another Qt release refuses those plugins and aborts at startup. The
-  # stable channel takes Brave's security releases as backports.
-  environment.systemPackages = [ pkgs.brave ];
+  # stable channel takes Brave's security releases as backports. The
+  # OpenCloud client, which syncs with vault's drive, is a Qt app too.
+  environment.systemPackages = with pkgs; [
+    brave
+    opencloud-desktop
+  ];
 
   # The browser for a user who has chosen none: /etc/xdg/mimeapps.list, which
   # each user's ~/.config/mimeapps.list outranks. Not Home Manager's
