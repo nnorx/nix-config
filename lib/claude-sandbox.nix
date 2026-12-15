@@ -82,6 +82,7 @@ in
     "~/Music"
     "~/Pictures"
     "~/Videos"
+    "~/OpenCloud"
     "~/.local/share/Trash"
     "~/.local/share/baloo"
     "~/.local/share/kactivitymanagerd"
