@@ -422,8 +422,7 @@
     unifiStun = 3478; # UDP, keeps devices reachable behind NAT
     unifiDiscovery = 10001; # UDP, device discovery
 
-    # Home Assistant on core5, reached from trusted; no tunnel grant names it.
-    homeAssistant = 8123;
+    homeAssistant = 8123; # on core5's loopback behind its proxy
 
     # Govee's LAN API, fixed in the lights' firmware; see hosts/gate/govee.nix.
     goveeScan = 4001; # UDP, multicast discovery, to the lights
@@ -541,6 +540,13 @@
       upstream = "https";
       probe = "/status";
       backup = "unifi-backup";
+    };
+    home-assistant = {
+      host = "core5";
+      port = "homeAssistant";
+      segments = [ "trusted" ];
+      probe = "/manifest.json";
+      backup = "home-assistant-backup";
     };
     # One per resolver, so each UI depends on its own host alone.
     adguard-core4 = {

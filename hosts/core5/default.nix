@@ -6,9 +6,6 @@
   net,
   ...
 }:
-let
-  inherit (net.hosts.${hostname}) iface;
-in
 {
   imports = [
     ./dns.nix
@@ -96,8 +93,4 @@ in
   networking.firewall.extraCommands = lib.concatMapStrings (light: ''
     iptables -A nixos-fw -p udp --dport ${toString net.ports.goveeReply} -s ${net.devices.${light}.ip} -j nixos-fw-accept
   '') net.goveeLights;
-
-  # Home Assistant is opened here rather than with the module's `openFirewall`,
-  # which opens the port on every interface.
-  networking.firewall.interfaces.${iface}.allowedTCPPorts = [ net.ports.homeAssistant ];
 }
