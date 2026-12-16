@@ -267,6 +267,7 @@ case_ merge-link t_merge_link
 case_ gate-pass t_gate_pass
 case_ gate-fail t_gate_fail
 case_ gate-declined t_gate_declined
+case_ gate-behind t_gate_behind
 case_ checks-unpassed t_checks_unpassed
 case_ checks-escape t_checks_escape
 case_ wait-merge t_wait_merge

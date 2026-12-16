@@ -19,10 +19,9 @@ tests=$(nix eval --json "$ref#checks.x86_64-linux" --apply builtins.attrNames </
 hosts=$(nix eval --json "$ref#nixosConfigurations" --apply \
   'cs: builtins.filter (n: n != "forge" && (builtins.getAttr n cs).pkgs.stdenv.hostPlatform.system == "x86_64-linux") (builtins.attrNames cs)' \
   </dev/null)
-mapfile -t args < <(jq -r --arg ref "$ref" --argjson hosts "$hosts" \
-  '(.[] | "\($ref)#checks.x86_64-linux.\(.)"), ($hosts[] | "\($ref)#nixosConfigurations.\(.).config.system.build.etc")' \
-  <<<"$tests")
-if ((${#args[@]} == 0)); then
+mapfile -t vms < <(jq -r --arg ref "$ref" '.[] | "\($ref)#checks.x86_64-linux.\(.)"' <<<"$tests")
+mapfile -t etcs < <(jq -r --arg ref "$ref" '.[] | "\($ref)#nixosConfigurations.\(.).config.system.build.etc"' <<<"$hosts")
+if ((${#vms[@]} == 0 || ${#etcs[@]} == 0)); then
   echo "merge-gate: nothing to build" >&2
   exit 1
 fi
@@ -30,6 +29,10 @@ fi
 echo
 echo "==> build $(jq length <<<"$tests") VM tests, and /etc for $(jq -r 'join(", ")' <<<"$hosts")"
 SECONDS=0
-# --keep-going: one failure neither hides nor stops another.
-nix build --no-link --keep-going "${args[@]}" </dev/null
+# --keep-going, and both builds run: one failure neither hides nor stops another.
+status=0
+nix build --no-link --keep-going "${etcs[@]}" </dev/null || status=1
+# A test boots four or five VMs, and some assertions are timing-bound.
+nix build --no-link --keep-going --max-jobs 3 "${vms[@]}" </dev/null || status=1
 echo "   built in $((SECONDS / 60))m $((SECONDS % 60))s"
+exit "$status"

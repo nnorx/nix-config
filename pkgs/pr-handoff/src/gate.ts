@@ -23,11 +23,16 @@ export class Gate {
   private readonly tip: string;
   /** Where the branch left its base. */
   private readonly from: string;
+  private readonly base: string;
+  /** Commits the base has gained since: the gate checks the head without them. */
+  private readonly behind: number;
 
-  private constructor(dir: string, tip: string, from: string) {
+  private constructor(dir: string, tip: string, from: string, base: string, behind: number) {
     this.dir = dir;
     this.tip = tip;
     this.from = from;
+    this.base = base;
+    this.behind = behind;
   }
 
   /** For repo, "<host>/<owner>/<name>", a clone of origin at tip, or undefined if it has no gate. */
@@ -47,17 +52,23 @@ export class Gate {
       }
       const from = git("merge-base", tip, "refs/gate/base").stdout.toString("utf8").trim() ||
         die(`${short(tip)} shares no history with ${base}`);
-      return new Gate(dir, tip, from);
+      const behind = Number(git("rev-list", "--count", `${from}..refs/gate/base`).stdout.toString("utf8").trim()) || 0;
+      return new Gate(dir, tip, from, base, behind);
     } catch (e) {
       rmSync(dir, { recursive: true, force: true });
       throw e;
     }
   }
 
-  /** In place of GitHub's checks: the gate is still to run, and flags nothing. */
+  /** In place of GitHub's checks: the gate is still to run. Flags a base that moved on. */
   announce(): Flag[] {
     say(`   ${dim(`merge-gate runs on ${short(this.tip)}, origin's head, once you answer`)}`);
-    return [];
+    if (!this.behind) return [];
+    const commits = this.behind === 1 ? "1 commit" : `${this.behind} commits`;
+    return [{
+      what: `${this.base} has ${commits} since this branch left it, which the gate does not test:`,
+      lines: ["rebase first for a gate on what the merge will hold"],
+    }];
   }
 
   /** Whether the gate passed. Its output goes straight to the terminal. */

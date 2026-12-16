@@ -32,6 +32,7 @@ t_gate_pass() {
   expect_out "merge-gate runs on"
   expect_out "Run merge-gate, then squash-merge #7 into main and delete topic if it passes?"
   expect_out "merge-gate passed on"
+  ! grep -qF "since this branch left it" "$c/out" || fail "a base that had not moved was flagged"
   expect_gate_ran
   called "gh pr merge" || fail "gh pr merge was not called"
 }
@@ -55,4 +56,14 @@ t_gate_declined() {
   expect_status 1
   ! called "nix" || fail "the gate ran"
   [[ -z $(ls -A "$c/tmp") ]] || fail "the clone was left behind"
+}
+
+# The base moved on since the branch left it: flagged before the question,
+# and the gate still runs on a yes.
+t_gate_behind() {
+  gate_ready 0
+  git -C "$origin" update-ref refs/heads/main "$(git -C "$origin" commit-tree -p main -m moved 'main^{tree}')"
+  run_gated merge 7
+  expect_out "main has 1 commit since this branch left it"
+  expect_gate_ran
 }
