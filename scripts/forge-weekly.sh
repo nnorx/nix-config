@@ -111,7 +111,8 @@ land() {
     fi
     g -C "$repo" branch --quiet -D "$branch"
   fi
-  g -C "$repo" fetch --quiet --no-tags -- "$clone" "refs/heads/$job"
+  # FETCH_HEAD left alone: fleet-deploy reads it in this checkout as origin's main.
+  g -C "$repo" fetch --quiet --no-tags --no-write-fetch-head -- "$clone" "refs/heads/$job"
   g -C "$repo" worktree add --quiet --no-track -b "$branch" -- "$tree" "$sha"
   { printf '%s\n\n' "$2" && cat -- "$3"; } | put "$repo/.git/pr-handoff" "$branch.md"
   printf '%s\n' "$sha" >"$state/$job"
