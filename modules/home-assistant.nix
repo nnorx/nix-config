@@ -25,7 +25,6 @@
 {
   config,
   lib,
-  net,
   unstable,
   ...
 }:
@@ -138,8 +137,9 @@ in
       # onboarding and kept in .storage.
       homeassistant.time_zone = null;
 
-      # From lib/net.nix, which the host's firewall rule reads too.
-      http.server_port = net.ports.homeAssistant;
+      # No `http` key. Home Assistant reads it once into .storage/http and
+      # ignores it after; its HTTP settings are set in the UI
+      # (docs/home-assistant.md, "Behind the proxy").
 
       "automation ui" = "!include automations.yaml";
       "scene ui" = "!include scenes.yaml";

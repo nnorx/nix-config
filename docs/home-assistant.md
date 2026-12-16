@@ -2,37 +2,54 @@
 
 Runs on core5 as a native NixOS service, from
 [`modules/home-assistant.nix`](../modules/home-assistant.nix), at
-`http://192.168.20.49:8123`. It replaces Google Home: lights, automations and,
-in later phases, Zigbee buttons and voice, with no vendor cloud in the path.
-
-Reachable from `trusted` only. core5 opens the port on its wired interface, and
-gate forwards into `servers` from `trusted` in full but from iot and work only
-on port 53, so no other segment can load it. The exception is `servers` itself,
-which reaches core5 directly without crossing gate: the other Pis, the switch
-and AP, and anything plugged into a switch port left on the untagged default
-(see [network.md](network.md#switch-topology)). WireGuard peers cannot load it
-either: `segments.vpn.grants` in [`lib/net.nix`](../lib/net.nix) has no
-entry for it, so there is no way in from outside the house. Adding one is
-its own decision, and the place to make it.
+`https://home-assistant.<domain>` through core5's proxy (network.md, "Web
+services"). It runs lights, automations and, in later phases, Zigbee buttons
+and voice, with no vendor cloud in the path.
 
 ## Native, and from `unstable`
 
 Both decided on evidence; the module header has the detail.
 
-**Native rather than a container**, the reverse of [UniFi](unifi.md). Home
-Assistant is free software that Hydra builds, so the nixpkgs module gives a
-declarative config and a closure CI can cache, with no Docker in the path.
+**Native rather than a container**, the reverse of [UniFi](unifi.md): Hydra
+builds it, so the nixpkgs module gives a declarative config and a closure CI
+can cache.
 
-**The package comes from `unstable`, not core5's own package set.** core5's
-package set carries nixos-raspberrypi's overlays, one of which replaces ffmpeg
-with Raspberry Pi's fork. Home Assistant links ffmpeg, so on that package set it and
-several of its Python dependencies miss cache.nixos.org and CI would rebuild
-them. `unstable` carries no overlay and substitutes. The only thing built is the
-Home Assistant package itself, with its test suite switched off.
+**The package comes from `unstable`.** core5's own package set swaps ffmpeg
+for Raspberry Pi's fork, so Home Assistant and several of its Python
+dependencies would miss cache.nixos.org there. Only the Home Assistant package
+itself is built, with its test suite off.
+
+## Behind the proxy
+
+Home Assistant listens on core5's loopback alone, and the proxy speaks TLS
+to `trusted` and answers anything else 403, but for the collector's probe.
+No tunnel peer holds it. Granting one is one word, `home-assistant` in that
+peer's `segments.vpn.grants` in [`lib/net.nix`](../lib/net.nix), and a gate
+deploy.
+
+Its HTTP settings live in its store, `/var/lib/hass/.storage/http`, not in
+YAML, and come back with its backup. Until they are set the site answers 400,
+so set them over a tunnel, `ssh -L 8123:127.0.0.1:8123 core5`, at
+`http://localhost:8123`, in Settings > System > Network. Confirm them within
+five minutes, or Home Assistant reverts them.
+
+| Setting | Value |
+|---|---|
+| `server_host` | `127.0.0.1`, `::1` |
+| `use_x_forwarded_for` | on |
+| `trusted_proxies` | `127.0.0.1`, `::1` |
+| `login_attempts_threshold` | 5 |
+
+Caddy dials `localhost`, which is either address, so both are bound and
+trusted.
+
+**Locked out.** Five failed logins ban the device's address for good. A ban is
+an entry in `/var/lib/hass/ip_bans.yaml`: delete it over SSH, then restart
+Home Assistant.
 
 ## First run
 
-From a machine on `trusted`, open `http://192.168.20.49:8123`.
+Over the tunnel above, open `http://localhost:8123`.
 
 1. **Create the owner account locally.** Nothing in onboarding needs a Home
    Assistant Cloud account, and none is wanted.
@@ -42,15 +59,14 @@ From a machine on `trusted`, open `http://192.168.20.49:8123`.
    coordinates do not belong in a public repo. They are kept in
    `/var/lib/hass/.storage`.
 3. **Leave analytics off.** It is opt-in, so this means declining the prompt.
+4. **Enter the HTTP settings** above. Then use
+   `https://home-assistant.<domain>`.
 
 ## Phones
 
 Install the Home Assistant Companion app (iOS and Android) and point it at
-`http://192.168.20.49:8123`. It works while the phone is on the trusted SSID,
-and not through the tunnel, for the reason above.
-
-Plain HTTP is acceptable while only trusted devices can reach the port. It stops
-being acceptable the day anything else can.
+`https://home-assistant.<domain>`, with no internal URL and no home networks.
+It works on the trusted SSID, and not through the tunnel.
 
 ## Adding an integration
 
@@ -216,8 +232,9 @@ backup, or a newer one:
    `systemctl stop nixos-upgrade.timer` after the rollback, not before it,
    since a generation switch may start the timer again. Stopping it holds only
    until core5 next reboots.
-4. Start `home-assistant`. With an empty directory it opens onboarding, which
-   offers to restore from an uploaded backup. Upload `restore.tar`.
+4. Start `home-assistant` and open it over the tunnel ("Behind the proxy").
+   With an empty directory it opens onboarding, which offers to restore from
+   an uploaded backup. Upload `restore.tar`; its HTTP settings come with it.
 5. Start the timer again after Home Assistant's next 06:15 backup, not before.
    The timer catches up on a missed 07:00 as soon as it starts, and until then
    the newest file in `/var/lib/hass/backups` may be the one just uploaded,
