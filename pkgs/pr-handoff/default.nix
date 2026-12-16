@@ -9,6 +9,9 @@
   gnugrep,
   less,
   nodejs_24,
+  # Repositories whose merges need their merge-gate app to pass first, as
+  # "<host>/<owner>/<name>" (src/gate.ts).
+  gated ? [ ],
 }:
 let
   # Rooted at pkgs/, for what it shares with night-shift: color and framing,
@@ -33,6 +36,7 @@ writeShellApplication {
     less # the `d` answer pages the diff
     nodejs_24
   ];
+  runtimeEnv.PR_HANDOFF_GATED = lib.concatStringsSep " " gated;
   text = ''exec node ${src}/pr-handoff/src/main.ts "$@"'';
   meta.platforms = lib.platforms.unix;
 }
