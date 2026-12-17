@@ -8,15 +8,17 @@ import { die, Exit, Fatal, maybe, must, mustShow, onPath, page, say, shown, tryR
 import { bold, dim, rule, yellow } from "../../night-shift/src/style.ts";
 import { checkCommits, type Flag, type Handoff, lfsconfigMoved, plain, readHandoff, show, showChecks, showFlags, watched } from "./review.ts";
 import { waitForChecks } from "./wait.ts";
+import { Gate } from "./gate.ts";
 import { placeholder } from "../../night-shift/src/placeholder.ts";
 
 const USAGE = `usage: pr-handoff [--base <branch>] [--force-with-lease]
            push this branch and open its PR, or update the open one
            and, with its squash message ready, offer to wait for checks and merge
        pr-handoff merge <number>
-           squash-merge a PR with its prepared message, delete the branch
-           and the worktree it is out in, and fast-forward the checkout
-           that has its base out
+           squash-merge a PR with its prepared message, once its merge gate
+           passes on origin's head where the repository has one, delete
+           the branch and the worktree it is out in, and fast-forward the
+           checkout that has its base out
        pr-handoff gitlens [<base>]
            open what this branch adds since it left <base>, the default
            branch unless given, in GitLens
@@ -268,19 +270,24 @@ async function merge(dir: string, args: string[]): Promise<void> {
   const named = leftover(branch, tip);
   const removes = named.tree && !named.keep ? named.tree : undefined;
 
-  say();
-  say(rule(`Squash-merge #${n} · ${branch} → ${base}`));
-  say();
-  say(bold("Checks"));
-  const flags = [...showChecks(n!), ...show(h, "Subject")];
-  showFlags(flags);
-  say();
-  // GitHub's diff of the PR, which is what merges, whatever is checked out here.
-  const question = removes
-    ? `Squash-merge #${n} into ${base}, delete ${branch} and remove ${removes}?`
-    : `Squash-merge #${n} into ${base} and delete ${branch}?`;
-  if (!(await confirm(question, base, tip, ["gh", "pr", "diff", n!]))) {
-    die("nothing merged");
+  const gate = Gate.open(repo, tip, base);
+  try {
+    say();
+    say(rule(`Squash-merge #${n} · ${branch} → ${base}`));
+    say();
+    say(bold("Checks"));
+    const flags = [...(gate ? gate.announce() : showChecks(n!)), ...show(h, "Subject")];
+    showFlags(flags);
+    say();
+    // GitHub's diff of the PR, which is what merges, whatever is checked out here.
+    const what = removes ? `#${n} into ${base}, delete ${branch} and remove ${removes}` : `#${n} into ${base} and delete ${branch}`;
+    const question = gate ? `Run merge-gate, then squash-merge ${what} if it passes?` : `Squash-merge ${what}?`;
+    if (!(await confirm(question, base, tip, ["gh", "pr", "diff", n!]))) {
+      die("nothing merged");
+    }
+    if (gate && !gate.run()) die("nothing merged");
+  } finally {
+    gate?.close();
   }
 
   // Only the head read above, which the review was of. Merging deploys the

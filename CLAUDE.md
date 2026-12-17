@@ -22,6 +22,9 @@ runbooks: read the one for a host before changing it.
   for, and `scripts/preflight-brief.jq` holds the rules.
 - Preflight also runs the ratchets (`scripts/ratchets.sh`), which fail the run
   past a cap in `scripts/ratchets.json`. See "Keeping it small" below.
+- `nix run .#merge-gate` is what `pr-handoff merge` requires of a PR's head:
+  preflight, then every VM test and the x86 hosts' `/etc`, built
+  (`scripts/merge-gate.sh`). It works in the sandbox.
 - To format alone, `nix fmt -- --no-cache` in the sandbox: treefmt's cache is
   outside what commands may write.
 - The x86 hosts, gate, vault and forge, can be built locally with `nix build

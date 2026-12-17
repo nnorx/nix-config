@@ -12,6 +12,8 @@
 #   $PH/checks    what `gh pr checks --json` answers, if not two checks that pass
 #   $PH/checks.<n>  what its nth call, from 1, answers instead
 #   $PH/checks-exit  the status it then exits with, if not 0
+#   $PH/gate      the status `nix run .#merge-gate` exits with, after logging the
+#                 commit and directory it ran in
 
 tool=$1
 shift
@@ -79,6 +81,12 @@ case $tool in
       "pr edit") ;;
       *) exit 1 ;;
     esac
+    ;;
+
+  nix)
+    [[ $1 == run ]] || exit 1
+    printf 'gate ran at %s in %s\n' "$(git rev-parse HEAD)" "$PWD" >>"$PH/log"
+    exit "$(<"$PH/gate")"
     ;;
 
   *) exit 1 ;;

@@ -188,11 +188,17 @@
             program = pkgs.lib.getExe drv;
             meta.description = drv.meta.description;
           })
-          {
-            preflight = pkgs.callPackage ./pkgs/preflight { };
-            dns-top-domains = pkgs.callPackage ./pkgs/dns-top-domains { inherit net; };
-            cve-scan = pkgs.callPackage ./pkgs/cve-scan { };
-          }
+          (
+            {
+              preflight = pkgs.callPackage ./pkgs/preflight { };
+              dns-top-domains = pkgs.callPackage ./pkgs/dns-top-domains { inherit net; };
+              cve-scan = pkgs.callPackage ./pkgs/cve-scan { };
+            }
+            # Only where what it builds is native: x86_64-linux's tests and hosts.
+            // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+              merge-gate = pkgs.callPackage ./pkgs/merge-gate { };
+            }
+          )
       );
 
       packages =

@@ -12,7 +12,13 @@
 }:
 {
   home.packages = [
-    (pkgs.callPackage ../pkgs/pr-handoff { gh = config.programs.gh.package; })
+    (pkgs.callPackage ../pkgs/pr-handoff {
+      gh = config.programs.gh.package;
+      # Where merge-gate runs: its VM tests are x86_64-linux's.
+      gated = lib.optional (
+        pkgs.stdenv.hostPlatform.system == "x86_64-linux"
+      ) "github.com/nnorx/nix-config";
+    })
   ];
 
   # ph and phm (pr-handoff.sh): functions, not aliases, so a merge that

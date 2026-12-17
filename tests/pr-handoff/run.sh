@@ -27,7 +27,7 @@ fi
 
 bin=$work/bin
 mkdir -p "$bin"
-for tool in gh less code; do
+for tool in gh less code nix; do
   printf '#!%s\nexec %q %q %s "$@"\n' "$BASH" "$BASH" "$here/stub.sh" "$tool" >"$bin/$tool"
   chmod +x "$bin/$tool"
 done
@@ -99,6 +99,7 @@ case_() {
 
 source "$here/merge.sh"
 source "$here/wait.sh"
+source "$here/gate.sh"
 
 t_publish() {
   commit a.txt
@@ -263,6 +264,10 @@ case_ lease t_lease
 case_ head-repointed t_head_repointed
 case_ watched t_watched
 case_ merge-link t_merge_link
+case_ gate-pass t_gate_pass
+case_ gate-fail t_gate_fail
+case_ gate-declined t_gate_declined
+case_ gate-behind t_gate_behind
 case_ checks-unpassed t_checks_unpassed
 case_ checks-escape t_checks_escape
 case_ wait-merge t_wait_merge
