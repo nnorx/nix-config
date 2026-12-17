@@ -96,8 +96,8 @@ check_last() {
 # commit <title>: the change in the clone, committed on its branch.
 commit() {
   git add -A
-  git commit --quiet --no-verify -m "$1"
-  git rev-parse HEAD
+  # errexit does not reach into $(...): a failed commit must not print main.
+  git commit --quiet --no-verify -m "$1" && git rev-parse HEAD
 }
 
 # land <sha> <title> <body file> <said>: the commit as a branch and worktree
@@ -114,7 +114,10 @@ land() {
   # FETCH_HEAD left alone: fleet-deploy reads it in this checkout as origin's main.
   g -C "$repo" fetch --quiet --no-tags --no-write-fetch-head -- "$clone" "refs/heads/$job"
   g -C "$repo" worktree add --quiet --no-track -b "$branch" -- "$tree" "$sha"
-  { printf '%s\n\n' "$2" && cat -- "$3"; } | put "$repo/.git/pr-handoff" "$branch.md"
+  { printf '%s\n\n' "$2" && cat -- "$3"; } >"$work/handoff.md"
+  put "$repo/.git/pr-handoff" "$branch.md" <"$work/handoff.md"
+  # The PR's own text as its squash, so pr-handoff can go on to merge it.
+  put "$repo/.git/pr-handoff" "$branch.squash.md" <"$work/handoff.md"
   printf '%s\n' "$sha" >"$state/$job"
   # Published last week and not merged: the new branch replaces it.
   if [[ -n $(git ls-remote origin "refs/heads/$branch") ]]; then lease=" --force-with-lease"; fi
@@ -164,8 +167,9 @@ ratchets() {
     git diff --unified=0 scripts/ratchets.json | grep '^[-+] '
     echo '```'
   } >"$work/body.md"
-  land "$(commit "ratchets: caps lowered to main's measure")" "ratchets: caps lowered to main's measure" \
-    "$work/body.md" "Ratchets: caps lowered, handoff ready."
+  local sha
+  sha=$(commit "ratchets: caps lowered to main's measure")
+  land "$sha" "ratchets: caps lowered to main's measure" "$work/body.md" "Ratchets: caps lowered, handoff ready."
 }
 
 # Pending while its draft is unfiled, or filed and open in the backlog that
