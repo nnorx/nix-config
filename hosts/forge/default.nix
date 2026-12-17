@@ -29,6 +29,7 @@
     ./claude.nix
     ./night-shift.nix
     ./cve-scan.nix
+    ./weekly.nix
     ./hardware-keys.nix
     ../../modules/baseline.nix
     ../../modules/docker.nix

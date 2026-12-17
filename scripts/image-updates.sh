@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reports how far each pinned container image is behind its registry, as a
-# Markdown table on stdout. Run by .github/workflows/image-updates.yml, which
-# files the table as an issue; it never changes a pin, because moving either
+# Markdown table on stdout. Run weekly by scripts/forge-weekly.sh, which
+# drafts the table as an issue; it never changes a pin, because moving either
 # image runs one-way database migrations (docs/unifi.md, "Upgrading").
 #
 # Reads `registry/repo:tag@sha256:...` references on stdin, one per line.
