@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Reports how far each pinned container image is behind its registry, as a
-# Markdown table on stdout. Run weekly by scripts/forge-weekly.sh, which
-# drafts the table as an issue; it never changes a pin, because moving either
-# image runs one-way database migrations (docs/unifi.md, "Upgrading").
+# Markdown table on stdout, then each rebuilt tag as a full pin to paste in.
+# Run weekly by scripts/forge-weekly.sh, which drafts the report as an issue.
+# It never changes a pin, because moving either image to a new version runs
+# one-way database migrations (docs/unifi.md, "Upgrading").
 #
 # Reads `registry/repo:tag@sha256:...` references on stdin, one per line.
 # Needs skopeo, and network access to each registry. Reads manifests only
@@ -32,6 +33,7 @@ set -euo pipefail
 
 behind=0
 failed=0
+rebuilt=()
 manifest=$(mktemp)
 
 echo "| Image | Pinned | Same tag now | Newest in major | Newest |"
@@ -54,6 +56,7 @@ while read -r image; do
     same="matches"
   else
     same="rebuilt, \`${current:0:19}\`"
+    rebuilt+=("$ref@$current")
     behind=1
   fi
 
@@ -78,6 +81,10 @@ while read -r image; do
 done
 
 rm -f "$manifest"
+if ((${#rebuilt[@]})); then
+  printf '\nThe rebuilt tags, as pins:\n\n'
+  printf -- '- `%s`\n' "${rebuilt[@]}"
+fi
 if ((failed)); then exit 1; fi
 if ((behind)); then exit 2; fi
 exit 0

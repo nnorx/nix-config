@@ -200,7 +200,7 @@ images() {
         printf -- '---\ntitle: %s\n---\n\n' "$images_title"
         printf 'Found by forge-weekly on %s, at main `%s`.\n\n' "$(date +%F)" "${main:0:12}"
         cat -- "$work/report.md"
-        printf '\nThe pins are in `modules/unifi.nix`. Read "Upgrading" in docs/unifi.md before moving one: both images run one-way database migrations.\n'
+        printf '\nTo take a rebuild, replace its pin in `modules/unifi.nix` with its line above: the tag stays, so no migration runs. A new version is Nick'"'"'s decision: both images run one-way database migrations (docs/unifi.md, "Upgrading").\n'
       } | put "$repo/.git/linear-handoff" image-updates.md
       push "A pinned image is behind. The draft is ready for night-shift file."
       ;;
