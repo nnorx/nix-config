@@ -121,10 +121,10 @@ let
   };
 
   # Every fleet host's `host-status` (modules/host-status.nix) at once, with
-  # each running revision compared against main on GitHub. gate-vpn is the same
-  # host as gate, so only one of them is asked: gate-vpn while either of forge's
-  # profiles is up, since gate's home address does not route through the tunnel,
-  # and gate otherwise. `wg-home` is the interface both profiles share
+  # each running revision compared against main as ~/projects/nix-config last
+  # fetched it. gate-vpn is the same host as gate, so only one of them is
+  # asked: gate-vpn while either of forge's profiles is up, since gate's home
+  # address does not route through the tunnel, and gate otherwise. `wg-home` is the interface both profiles share
   # (hosts/forge/vpn.nix), and NetworkManager removes it when they are down.
   # Named hosts are asked as named.
   #
@@ -135,10 +135,9 @@ let
     runtimeInputs = [
       fleetSsh
       pkgs.coreutils
-      pkgs.curl
       pkgs.gawk
+      pkgs.git
       pkgs.gnused
-      pkgs.jq
     ];
     text = ''
       known="${lib.concatStringsSep " " (builtins.attrNames fleet)}"
@@ -177,32 +176,37 @@ let
       done
       wait
 
-      # Where a revision stands against main, from GitHub's public API, which
-      # needs no token. In compare/<rev>...main, "ahead" means main is ahead,
-      # so the host is behind, and "behind" means the host runs commits main
-      # does not have yet. Anything that is not a full commit hash is not
-      # asked about: a dirty tree's revision, or "unknown".
+      # Where a revision stands against origin/main, by git alone, so nothing
+      # here needs a GitHub login. Anything that is not a full commit hash is
+      # not asked about: a dirty tree's revision, or "unknown".
+      repo=$HOME/projects/nix-config
+      main=$(git -C "$repo" rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' 2>/dev/null) || main=""
       behind() {
-        local rev=$1 code status ahead behind
+        local rev=$1 lacks extra
         if ! [[ $rev =~ ^[0-9a-f]{40}$ ]]; then
           echo "''${rev:0:12}"
           return
         fi
-        code=$(curl -sS --max-time 15 -o "$out/compare.json" -w '%{http_code}' \
-          "https://api.github.com/repos/nnorx/nix-config/compare/$rev...main") || code=000
-        case $code in
-          200) ;;
-          404) echo "''${rev:0:7} not on GitHub" && return ;;
-          403 | 429) echo "''${rev:0:7} (rate limited)" && return ;;
-          *) echo "''${rev:0:7} (main unknown)" && return ;;
-        esac
-        read -r status ahead behind < <(jq -r '"\(.status) \(.ahead_by) \(.behind_by)"' "$out/compare.json")
-        case $status in
-          identical) echo "''${rev:0:7} main" ;;
-          ahead) echo "''${rev:0:7} $ahead behind" ;;
-          behind) echo "''${rev:0:7} $behind ahead" ;;
-          *) echo "''${rev:0:7} $behind ahead, $ahead behind" ;;
-        esac
+        if [ -z "$main" ]; then
+          echo "''${rev:0:7} (main unknown)"
+          return
+        fi
+        if ! git -C "$repo" cat-file -e "$rev^{commit}" 2>/dev/null; then
+          echo "''${rev:0:7} not fetched"
+          return
+        fi
+        # main's commits the host lacks, and the host's that main lacks.
+        lacks=$(git -C "$repo" rev-list --count "$rev..$main")
+        extra=$(git -C "$repo" rev-list --count "$main..$rev")
+        if [ "$lacks$extra" = 00 ]; then
+          echo "''${rev:0:7} main"
+        elif [ "$extra" = 0 ]; then
+          echo "''${rev:0:7} $lacks behind"
+        elif [ "$lacks" = 0 ]; then
+          echo "''${rev:0:7} $extra ahead"
+        else
+          echo "''${rev:0:7} $extra ahead, $lacks behind"
+        fi
       }
 
       # Prints one fact from a host's output, by key.
@@ -235,6 +239,11 @@ let
           "$(get "$host" upgrade)" \
           "$(get "$host" failed)"
       done
+      # main is only as new as the last fetch, so say which it is.
+      if [ -n "$main" ]; then
+        printf '\nmain is origin/main as last fetched: %s, committed %s.\n' \
+          "''${main:0:7}" "$(git -C "$repo" log -1 --format=%cr "$main")"
+      fi
     '';
   };
 in

@@ -138,9 +138,9 @@ t_routine() {
   expect_status 0
   expect_upgrades lifeline core4 core5
   # The canary first, the rest at once; one brief for the revision they all run.
-  [[ $(grep -om1 'deploy@[a-z0-9]* upgrade' "$c/log") == "deploy@lifeline upgrade" ]] ||
-    fail "the canary not first"
+  [[ $(grep -om1 'deploy@[a-z0-9]* upgrade' "$c/log") == "deploy@lifeline upgrade" ]] || fail "the canary not first"
   [[ $(evals) == 2 ]] || fail "$(evals) evaluations for the brief, wanted main's and the base's"
+  [[ $(grep -c "^nix eval --json --accept-flake-config git+file://[^ ]*?rev=$main#" "$c/log") == 2 ]] || fail "main not evaluated as fetched"
   for h in "${pis[@]}"; do [[ $(<"$c/$h/revision") == "$main" ]] || fail "$h not on main"; done
 }
 

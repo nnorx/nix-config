@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, renameSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import type { Env } from "./env.ts";
-import { cmp, commonDir, git } from "./util.ts";
+import { commonDir, git, run } from "./util.ts";
 
 export function resultPath(repo: string, ident: string): string {
   return `${commonDir(repo) ?? `${repo}/.git`}/night-shift/${ident}.md`;
@@ -129,33 +128,18 @@ export interface Merged {
 }
 
 /**
- * The PR from the branch that merged, or null. Asked without a token: the
- * night shift has no GitHub login and must not get one. A private repo
- * answers 404, as a missing one does, and is left to Nick. "refused" is
- * nearly always the limit of 60 an hour without a token.
+ * The PR from the branch that merged, or null, from gh with Nick's login.
+ * Read-only; the dispatcher runs gh outside the sandbox, whose commands never
+ * hold the login. "failed" when gh could not say.
  */
-export async function mergedPr(env: Env, slug: string, branch: string): Promise<Merged | null | "offline" | "refused"> {
-  const owner = slug.split("/")[0];
-  const url = `${env.githubUrl}/repos/${slug}/pulls?state=closed&head=${owner}:${encodeURIComponent(branch)}`;
-  let res: Response;
+export function mergedPr(slug: string, branch: string): Merged | null | "failed" {
+  const r = run("gh", ["pr", "list", "--repo", slug, "--head", branch, "--state", "merged", "--json", "number,url,headRefOid"]);
+  if (r.status !== 0) return "failed";
   try {
-    res = await fetch(url, {
-      headers: { Accept: "application/vnd.github+json" },
-      signal: AbortSignal.timeout(15_000),
-      // As curl without -L: a moved repository is not followed.
-      redirect: "manual",
-    });
+    const prs = JSON.parse(r.stdout) as { number: number; url: string; headRefOid: string }[];
+    const pr = prs.reduce<(typeof prs)[number] | undefined>((a, p) => (!a || p.number > a.number ? p : a), undefined);
+    return pr ? { number: pr.number, url: pr.url, sha: pr.headRefOid } : null;
   } catch {
-    return "offline";
-  }
-  if (res.status === 404) return null;
-  if (res.status === 403 || res.status === 429) return "refused";
-  if (res.status !== 200) return "offline";
-  try {
-    const prs = (await res.json()) as { number: number; html_url: string; merged_at: string | null; head: { sha: string } }[];
-    const merged = prs.filter((p) => p.merged_at).sort((a, b) => cmp(a.merged_at!, b.merged_at!)).at(-1);
-    return merged ? { number: merged.number, url: merged.html_url, sha: merged.head.sha } : null;
-  } catch {
-    return "offline";
+    return "failed";
   }
 }

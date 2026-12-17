@@ -17,7 +17,7 @@
 #      pasted, so what it promises to leave out has to be checked.
 #   2. The night-shift dispatcher, pkgs/night-shift/, type-checked (Node runs
 #      its TypeScript with the types stripped, unchecked), then run against
-#      stubbed Linear, GitHub, ntfy and Claude (tests/night-shift/*.test.ts,
+#      stubbed Linear, gh, ntfy and Claude (tests/night-shift/*.test.ts,
 #      through harness.ts). It runs unattended, acts as Nick in Linear and
 #      deletes worktrees and branches, and nothing else checks its guards once
 #      a change lands. Then fleet-deploy, pkgs/fleet-deploy/,

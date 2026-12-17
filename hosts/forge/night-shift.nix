@@ -16,7 +16,9 @@
 # keeps /run/secrets.d, where sops-nix puts it, out of every sandboxed command
 # and Claude's own Read. A key that leaks costs Linear issues, not code: it
 # cannot push, merge or deploy, which is why one is acceptable here where a
-# GitHub token is not (CLAUDE.md, "Deploying and merging").
+# GitHub token is not (CLAUDE.md, "Deploying and merging"). Whether a PR has
+# merged, the dispatcher asks gh, with Nick's own login, which every sandbox
+# hides (credentialPaths in lib/claude-sandbox.nix).
 #
 # Secrets, in secrets/forge.yaml, both owned by nick since the timer is his:
 #
@@ -65,6 +67,7 @@ let
       config.nix.package
       pkgs.bubblewrap # preflight on an agent's branch, confined
       config.systemd.package # systemd-run, to start claude outside the unit
+      config.home-manager.users.${user}.programs.gh.package # whether a PR merged
     ];
     runtimeEnv = {
       NIGHT_SHIFT_HIDE = lib.concatLines hidden;

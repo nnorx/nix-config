@@ -16,9 +16,8 @@ export interface Env {
   failedRuns: number;
   /** Seconds between runs, which caps what one run adds to an agent's working time. */
   interval: number;
-  /** Where Linear's and GitHub's APIs are. The tests point them at their stub. */
+  /** Where Linear's API is. The tests point it at their stub. */
   linearUrl: string;
-  githubUrl: string;
   /** Paths hidden from preflight on an agent's branch, one per line. */
   hide: string;
   /** Where the machine's power supplies are listed, for whether it runs on AC. */
@@ -77,7 +76,6 @@ export function loadEnv(): Env {
     failedRuns: whole("NIGHT_SHIFT_FAILED_RUNS", "3"),
     interval: Number(interval),
     linearUrl: set("NIGHT_SHIFT_LINEAR_URL") ?? "https://api.linear.app/graphql",
-    githubUrl: set("NIGHT_SHIFT_GITHUB_URL") ?? "https://api.github.com",
     hide: set("NIGHT_SHIFT_HIDE") ?? "",
     powerDir: set("NIGHT_SHIFT_POWER") ?? "/sys/class/power_supply",
     bash: set("NIGHT_SHIFT_BASH") ?? "bash",

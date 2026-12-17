@@ -345,7 +345,6 @@ kase("work_land", "work: completed and merged per gh: all removed, nothing in Li
   assert.equal(status, 0);
   assert.equal(c.count((l) => l.tool === "gh" && l.args?.slice(0, 7).join(" ") === `pr list --repo test/demo --head ${WBRANCH} --state`), 1,
     "asked gh for the branch's merged PRs");
-  assert.equal(c.count((l) => l.tool === "github"), 0, "never GitHub's API");
   landed(c, wt);
   assert.ok(out.includes("TST-1: Merged in [#7](https://github.com/test/demo/pull/7). Removed its worktree"), out);
 });

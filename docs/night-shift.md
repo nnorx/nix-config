@@ -225,11 +225,9 @@ they leave. Branches, named as their timer, are worktrees in
   from a shell with `night-shift run` are not counted.
 - The verdict needs preflight, so only nix-config has one. Other repos get the
   agent's own account of what it verified.
-- Merges are seen through GitHub's public API, without a login, once a run
-  for each issue in `Handoff ready`. A private repository answers as if it
-  did not exist, so its issues are left for you to close. GitHub allows 60
-  such requests an hour from forge's address, Claude's own included; when it
-  refuses, the rest wait for a later run, the longest unasked first.
+- Merges are seen through gh, with your login, once a run for each issue in
+  `Handoff ready`. When gh cannot say, the rest wait for a later run, the
+  longest unasked first.
 
 ## On a Mac (work mode)
 
