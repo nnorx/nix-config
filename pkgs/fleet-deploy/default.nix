@@ -6,10 +6,12 @@
   writeShellApplication,
   coreutils,
   curl,
+  iproute2,
   openssh,
   jq,
   nodejs_24,
   deployKey,
+  serverKey,
 }:
 let
   src = lib.fileset.toSource {
@@ -27,11 +29,15 @@ writeShellApplication {
   runtimeInputs = [
     coreutils
     curl
+    iproute2
     openssh
     jq
     nodejs_24
   ];
-  runtimeEnv.FLEET_DEPLOY_KEY = deployKey;
+  runtimeEnv = {
+    FLEET_DEPLOY_KEY = deployKey;
+    FLEET_DEPLOY_SERVER_KEY = serverKey;
+  };
   text = ''exec node ${src}/src/main.ts "$@"'';
   meta.platforms = lib.platforms.linux;
 }

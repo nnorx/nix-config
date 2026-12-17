@@ -3,8 +3,8 @@
 `gate` is a CWWK N100 with four Intel i226 NICs, and the house's only router.
 [network.md](network.md) has the network it routes. There is no fallback
 router, so the recovery USB and `deploy-guard` are the ways back from a bad
-deploy ([recovery.md](recovery.md)). gate deploys by hand. Its validation
-checklist is in Linear's Net Security project.
+deploy ([recovery.md](recovery.md)). gate deploys with `fleet-deploy gate`.
+Its validation checklist is in Linear's Net Security project.
 
 ## Hardware
 

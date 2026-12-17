@@ -13,7 +13,7 @@ addressing.
 | **core4** | Raspberry Pi 4 (8GB) | 192.168.20.32 | AdGuard Home + Unbound, node_exporter, DNS metrics |
 | **lifeline** | Raspberry Pi 4 | 192.168.20.11 | AdGuard Home + Unbound, node_exporter, DNS metrics. An independent second DNS path |
 | **core5** | Raspberry Pi 5, NVMe | 192.168.20.49 | Home Assistant, UniFi controller, the metrics store, alerting and Grafana, Docker |
-| **vault** | Ryzen desktop, SATA SSD | 192.168.20.40 | The NAS. Its disk unlocks through Tang on core5 or lifeline; deployed by hand |
+| **vault** | Ryzen desktop, SATA SSD | 192.168.20.40 | The NAS. Its disk unlocks through Tang on core5 or lifeline; deployed with fleet-deploy |
 
 ```
    internet ── modem ── gate ─┬─ lan1 ── wired machine        (untagged trusted)
@@ -129,14 +129,8 @@ interface you are connected over.** A static address moving, an interface
 rename, or gate's routing. `switch` would pull the network out from under the
 session mid-activation.
 
-On gate, put risky reboots behind the guard, because there is no fallback
-router:
-
-```bash
-sudo deploy-guard arm 15
-nrb && sudo reboot
-sudo deploy-guard confirm    # or it rolls itself back
-```
+gate and vault take risky changes behind
+[deploy-guard](docs/recovery.md#deploy-guard).
 
 To deploy from a workstation, or to target a host explicitly:
 
@@ -157,6 +151,7 @@ on main starts nothing more.
 ```bash
 fleet-deploy                  # every Pi; or name them: fleet-deploy core5
 fleet-deploy status           # each Pi's deploy login: revision, staged kernel, hold
+fleet-deploy gate vault       # the servers, gate first, behind deploy-guard
 ```
 
 If a Pi resolves through itself and cannot reach GitHub, override DNS first:
@@ -170,8 +165,7 @@ from `github:nnorx/nix-config`, an hour apart and lifeline first, at the times
 in `hosts/common/pi.nix`. A change to the kernel, its modules or the initrd
 reboots the host, only inside the window in `modules/baseline.nix`; anything
 else is switched in place. Upgrades substitute from the cache or fail, and
-never compile on the host. gate has no upgrade timer and is always deployed by
-hand.
+never compile on the host. gate and vault have no upgrade timer.
 
 Two consequences follow:
 

@@ -7,6 +7,9 @@
 #   $FD/hosts.json, brief.json  what `nix eval` answers: the Pis, or the brief
 #   $FD/eval-fails, base-fails  main's side of the brief, or the base's, fails
 #   $FD/now                     the time `date` tells
+#   $FD/away                    forge's tunnel is up, as `ip` tells
+#   $FD/servers.json            the servers, as `nix eval` answers; ssh to one is
+#                               ./stub-servers.sh
 #   $FD/<host>/<fact>           the host's status: revision, next-boot,
 #                               staged, hold, failed
 #   $FD/<host>/kernel           its upgrade stages a kernel, not a switch
@@ -54,12 +57,15 @@ case $tool in
 
   date) cat "$FD/now" ;;
 
+  ip) [[ -e $FD/away ]] ;;
+
   ssh)
     # Without -n, real ssh reads stdin, the answers meant for the prompts.
     [[ " $* " == *" -n "* ]] || cat >/dev/null
     # ... -- deploy@<host> <verb>
     target=${*: -2:1}
     verb=${*: -1}
+    [[ $target == deploy@* ]] || exec "$BASH" "${BASH_SOURCE%/*}/stub-servers.sh" "$target" "$verb"
     host=${target#deploy@}
     h=$FD/$host
     if [[ -e $h/down ]]; then
@@ -126,7 +132,7 @@ case $tool in
           fi
           jq -n --rawfile b "$FD/brief.json" '{hosts: {}, homes: {}, brief: ($b | fromjson? // .)}'
         else
-          cat "$FD/hosts.json"
+          if [[ $* == *deploy-guard* ]]; then cat "$FD/servers.json"; else cat "$FD/hosts.json"; fi
         fi
         ;;
       *) exit 1 ;;

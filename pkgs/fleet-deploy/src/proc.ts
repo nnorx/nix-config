@@ -117,20 +117,19 @@ export function run(
 export class Answers {
   private lines: string[] = [];
   private ended = false;
-  private started = false;
+  private rl: ReturnType<typeof createInterface> | undefined;
   private wake: () => void = () => {};
 
   async ask(question: string): Promise<string> {
     // As `read -p`: the question only to a terminal.
     if (process.stdin.isTTY) process.stderr.write(question);
-    if (!this.started) {
-      this.started = true;
-      const rl = createInterface({ input: process.stdin, terminal: false });
-      rl.on("line", (line) => {
+    if (!this.rl && !this.ended) {
+      this.rl = createInterface({ input: process.stdin, terminal: false });
+      this.rl.on("line", (line) => {
         this.lines.push(line);
         this.wake();
       });
-      rl.on("close", () => {
+      this.rl.on("close", () => {
         this.ended = true;
         this.wake();
       });
@@ -138,6 +137,34 @@ export class Answers {
     while (this.lines.length === 0 && !this.ended) await new Promise<void>((r) => (this.wake = r));
     return (this.lines.shift() ?? "").replace(/^[ \t]+|[ \t]+$/g, "");
   }
+
+  /** Stops reading stdin, so that a command given the terminal, as ssh -t is, has it alone. */
+  release(): void {
+    this.rl?.close();
+    this.ended = true;
+  }
+}
+
+export const since = (t: number) => performance.now() - t;
+export const short = (rev: string) => rev.slice(0, 12);
+export const words = (s: string) => s.split(/\s+/).filter(Boolean);
+
+/** One fact from a status, by key, as awk would give it. */
+export function get(key: string, status: string): string {
+  return status
+    .split("\n")
+    .map((l) => l.split("\t"))
+    .filter((f) => f[0] === key)
+    .map((f) => f[1] ?? "")
+    .join("\n");
+}
+
+// sleep is a command, not a timer, so the tests' stand-in answers.
+export const sleep = (s: number) => run("sleep", [String(s)]);
+
+export function grid(cells: string[][]): void {
+  const widths = cells[0]!.map((_, i) => Math.max(...cells.map((c) => c[i]!.length)));
+  for (const c of cells) say(`   ${c.map((v, i) => v.padEnd(widths[i]!)).join("  ")}`.trimEnd());
 }
 
 export function took(ms: number): string {

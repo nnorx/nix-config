@@ -1,6 +1,6 @@
 # The NAS: a Ryzen desktop tower with no integrated graphics, the system on a
 # SATA SSD, and two data drives in a btrfs raid1 array (array.nix). Deployed
-# by hand with `nrs`, as gate is.
+# with `fleet-deploy vault`, as gate is.
 {
   lib,
   pkgs,
