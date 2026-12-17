@@ -11,7 +11,12 @@
 # tab-separated `key value` line per fact. It needs no root and no wheel, so it
 # runs as fleet-ssh's `diag` login (modules/diag-login.nix), whose
 # `systemd-journal` group is what lets it read the upgrade's journal.
-{ pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   host-status = pkgs.writeShellApplication {
     name = "host-status";
@@ -26,6 +31,13 @@ let
 
       field revision "$(nixos-version --configuration-revision 2>/dev/null || echo unknown)"
       field root "$(findmnt -no SOURCE /)"
+    ''
+    # The public half of the key this host fetches the flake with, for the
+    # repo's deploy keys (modules/nix-config-key.nix).
+    + lib.optionalString (config ? nixConfigKey) ''
+      field flake-key "$(cat ${config.nixConfigKey.path}.pub 2>/dev/null || echo none)"
+    ''
+    + ''
 
       failed=$(systemctl --failed --no-legend --plain | awk '{ printf "%s ", $1 }')
       field failed "''${failed:-none}"

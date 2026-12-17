@@ -117,12 +117,12 @@ Plans for what is not built yet are design docs in Linear, one per project
 Every host has two aliases, from `hosts/common`:
 
 ```bash
-nrs    # nixos-rebuild switch --flake github:nnorx/nix-config --accept-flake-config --refresh
+nrs    # nixos-rebuild switch --flake 'git+ssh://git@github.com/nnorx/nix-config?ref=main' --accept-flake-config --refresh
 nrb    # nixos-rebuild boot, same flags
 ```
 
-The flake attribute comes from the hostname. `--refresh` matters: `github:`
-refs are cached for an hour, so without it you can deploy a stale `main`.
+The flake attribute comes from the hostname. `--refresh` matters: refs
+are cached for an hour, so without it you can deploy a stale `main`.
 
 **Use `nrb` plus a reboot, not `nrs`, for anything that reconfigures the
 interface you are connected over.** A static address moving, an interface
@@ -135,7 +135,7 @@ gate and vault take risky changes behind
 To deploy from a workstation, or to target a host explicitly:
 
 ```bash
-sudo nixos-rebuild switch --flake github:nnorx/nix-config#core4 --accept-flake-config --refresh
+sudo nixos-rebuild switch --flake 'git+ssh://git@github.com/nnorx/nix-config?ref=main#core4' --accept-flake-config --refresh
 ```
 
 To deploy main to the Pis by day rather than waiting for the night, run
@@ -161,7 +161,7 @@ sudo bash -c 'echo "nameserver 1.1.1.1" > /etc/resolv.conf'
 ```
 
 **Merging to `main` deploys the Pis that night.** They upgrade automatically
-from `github:nnorx/nix-config`, an hour apart and lifeline first, at the times
+from main on GitHub, an hour apart and lifeline first, at the times
 in `hosts/common/pi.nix`. A change to the kernel, its modules or the initrd
 reboots the host, only inside the window in `modules/baseline.nix`; anything
 else is switched in place. Upgrades substitute from the cache or fail, and

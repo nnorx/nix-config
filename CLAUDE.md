@@ -173,7 +173,7 @@ names either way.
 - On forge, Nick can try a branch before merging with `hms`, which builds the
   local checkout.
 - **Merging to main deploys the Pis that night.** They upgrade automatically
-  from `github:nnorx/nix-config`. A merged change to addressing or interfaces
+  from GitHub. A merged change to addressing or interfaces
   reaches them unattended, possibly before gate is deployed to match. Check
   with preflight's brief, and say so in the PR when it applies.
 - A change to the interface a deploy runs over needs `nrb` and a reboot, not

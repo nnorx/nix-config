@@ -55,7 +55,9 @@ let
   # The repository the Pis upgrade from. Its default branch is what they run
   # after a good night, so RevisionBehind compares against its head.
   upgradeFlake = config.system.autoUpgrade.flake;
-  repo = lib.removePrefix "github:" upgradeFlake;
+  flakePrefix = "git+ssh://git@github.com/";
+  flakeSuffix = "?ref=main";
+  repo = lib.removeSuffix flakeSuffix (lib.removePrefix flakePrefix upgradeFlake);
 
   rules = import ./alert-rules.nix { inherit lib net hostname; };
 
@@ -114,10 +116,11 @@ in
 {
   assertions = [
     {
-      assertion = lib.hasPrefix "github:" upgradeFlake;
+      assertion = lib.hasPrefix flakePrefix upgradeFlake && lib.hasSuffix flakeSuffix upgradeFlake;
       message = ''
         modules/alerting.nix reads main's head from GitHub, for RevisionBehind,
-        but system.autoUpgrade.flake is "${upgradeFlake}", not a github: flake.
+        but system.autoUpgrade.flake is "${upgradeFlake}", not
+        ${flakePrefix}<owner>/<repo>${flakeSuffix}.
       '';
     }
   ];

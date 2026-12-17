@@ -1,5 +1,5 @@
 # System hardening and maintenance baseline for every host
-{ config, ... }:
+{ config, lib, ... }:
 let
   # flake.nix's nixConfig must be a literal attrset, so the cache list is
   # written there and read here. Importing flake.nix reads only that attrset:
@@ -7,14 +7,17 @@ let
   flakeCaches = (import ../flake.nix).nixConfig;
 in
 {
-  imports = [ ./sops-assertions.nix ];
+  imports = [
+    ./sops-assertions.nix
+    ./nix-config-key.nix
+  ];
 
   # Shared settings only: nothing here turns upgrades on; hosts/common/pi.nix
   # does, for the Pis. gate stays manual: an unattended switch of the routing
   # it serves would have no deploy-guard in front and no second router behind.
+  # The flake, and the key each host fetches it with, are
+  # modules/nix-config-key.nix's.
   system.autoUpgrade = {
-    flake = "github:nnorx/nix-config";
-
     # A flake, not a channel.
     upgrade = false;
 
@@ -51,15 +54,16 @@ in
   };
 
   # The same flake as the automatic upgrade, so the two cannot disagree about
-  # where main lives. --refresh because `github:` refs are cached for an hour,
-  # which would deploy a stale main. --accept-flake-config for a freshly
-  # flashed host, whose nix.conf lacks the caches. nrb is for changes to the
-  # interface the session runs over, which switch would pull out from under it.
+  # where main lives. Quoted, since zsh refuses its unmatched `?`. --refresh
+  # because a branch's head is cached for an hour, which would deploy a stale
+  # main. --accept-flake-config for a freshly flashed host, whose nix.conf
+  # lacks the caches. nrb is for changes to the interface the session runs
+  # over, which switch would pull out from under it.
   environment.shellAliases =
     let
       rebuild =
         action:
-        "sudo nixos-rebuild ${action} --flake ${config.system.autoUpgrade.flake} --accept-flake-config --refresh";
+        "sudo nixos-rebuild ${action} --flake ${lib.escapeShellArg config.system.autoUpgrade.flake} --accept-flake-config --refresh";
     in
     {
       nrs = rebuild "switch";

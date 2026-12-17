@@ -41,12 +41,7 @@ let
     else
       throw "modules/offbox-push.nix: expected one `&nick age1...` anchor in .sops.yaml, found ${toString (lib.length matches)}";
 
-  # GitHub's published host keys, from https://api.github.com/meta, pinned
-  # rather than accepted on first use. A backup job that trusts whatever
-  # answers on port 22 is a backup job that can be pointed elsewhere.
-  knownHosts = pkgs.writeText "github-known-hosts" ''
-    github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
-  '';
+  knownHosts = pkgs.writeText "github-known-hosts" (import ../lib/github-host-keys.nix);
 
   # One deploy key for every job: it is core5's key to one repo, so a second
   # key would add a secret without separating anything. The name predates the

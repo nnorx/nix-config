@@ -126,6 +126,9 @@ from `cache.yml`.
    If `sudo` does not accept it, do not reboot: read the recovery section linked
    in step 5 while you still have a shell.
 
+8. Add the host's flake key to the repo before its first upgrade
+   ([keys.md](keys.md#ssh)).
+
 
 ## core5 boots from NVMe
 

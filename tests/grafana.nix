@@ -114,7 +114,7 @@ in
       };
 
       # baseline.nix's, which modules/alerting.nix reads; nothing upgrades here.
-      system.autoUpgrade.flake = "github:nnorx/nix-config";
+      system.autoUpgrade.flake = "git+ssh://git@github.com/nnorx/nix-config?ref=main";
       # It would ask GitHub, which no VM reaches.
       systemd.timers.fleet-main-revision.wantedBy = lib.mkForce [ ];
     };
