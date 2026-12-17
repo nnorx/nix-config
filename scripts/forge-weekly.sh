@@ -155,7 +155,7 @@ flake() {
 
 ratchets() {
   check_last
-  bash scripts/ratchets.sh --tighten
+  "$BASH" scripts/ratchets.sh --tighten
   if git diff --quiet -- scripts/ratchets.json; then
     echo "No cap is above main's measure."
     return
@@ -187,7 +187,7 @@ images() {
     jq -r 'unique[]' >"$work/images.txt"
   # 1, a registry that could not be read, fails the run.
   local status=0
-  bash scripts/image-updates.sh <"$work/images.txt" >"$work/report.md" || status=$?
+  "$BASH" scripts/image-updates.sh <"$work/images.txt" >"$work/report.md" || status=$?
   cat -- "$work/report.md"
   case $status in
     0) echo "Every pinned image matches its registry." ;;

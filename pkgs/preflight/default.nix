@@ -10,6 +10,8 @@
   coreutils,
   gnused,
   findutils,
+  diffutils,
+  bash,
   time,
   gawk,
   gnugrep,
@@ -49,7 +51,10 @@ writeShellApplication {
     (if stdenv.hostPlatform.isLinux then util-linux else flock)
     nodejs_24
     typescript
+    # cmp, for pr-handoff's tests.
+    diffutils
     # pr-handoff's tests source ph and phm in zsh as well as bash.
+    bash
     zsh
   ];
   runtimeEnv = {
