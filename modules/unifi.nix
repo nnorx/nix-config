@@ -178,7 +178,7 @@ in
         # MongoDB 5+ requires ARMv8.2-A. The Pi 5's Cortex-A76 has it; the
         # Pi 4's Cortex-A72 does not, so this cannot be moved to core4 or
         # lifeline without changing database.
-        image = "docker.io/library/mongo:8.0@sha256:b9924c330a8bbc5800fe9c69f04a84e221eca7b28fd049a0354147d9908fa142";
+        image = "docker.io/library/mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c";
         podman.user = "unifi";
         environmentFiles = [ config.sops.templates."unifi-db.env".path ];
         volumes = [
@@ -220,7 +220,7 @@ in
       };
 
       unifi = {
-        image = "lscr.io/linuxserver/unifi-network-application:10.6.109@sha256:8389f585c6443af7051b4696a09e4bb5408636da7f99c5a0e5a883595c1d434c";
+        image = "lscr.io/linuxserver/unifi-network-application:10.6.109@sha256:6894641535ce0f052802fa9090789601148f1854fc9a147d88fd7018960f1fc2";
         podman.user = "unifi";
         # keep-id starts the entrypoint as 999, and linuxserver's init must
         # start as root to drop to PUID. Root here is a subordinate uid.
