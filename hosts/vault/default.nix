@@ -2,7 +2,6 @@
 # SATA SSD, and two data drives in a btrfs raid1 array (array.nix). Deployed
 # with `fleet-deploy vault`, as gate is.
 {
-  lib,
   pkgs,
   hostname,
   net,
@@ -30,31 +29,6 @@
         "/dev/sda"
         "/dev/sdb"
         "/dev/sdc"
-      ];
-    })
-  ];
-
-  # The Python openexr binding, which Immich's machine learning reaches
-  # through the JPEG XL plugin, pins its build tools exactly, and nixos-26.11
-  # relaxes the pin too little to build. This is the fix nixpkgs' master
-  # branch carries, until the release does; evaluation stops once it does.
-  # Here rather than in immich.nix, which the VM tests import with a
-  # read-only package set.
-  nixpkgs.overlays = [
-    (_: prev: {
-      pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
-        (_: py: {
-          openexr =
-            assert lib.assertMsg (!lib.hasInfix "sed -i" (py.openexr.postPatch or "")) ''
-              nixpkgs builds the Python openexr binding itself now: remove this
-              overlay from hosts/vault/default.nix.
-            '';
-            py.openexr.overridePythonAttrs {
-              postPatch = ''
-                sed -i 's/==[^"]*"/"/g' pyproject.toml
-              '';
-            };
-        })
       ];
     })
   ];
