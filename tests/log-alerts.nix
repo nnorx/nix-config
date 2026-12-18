@@ -159,7 +159,7 @@ in
           listenAddress = "127.0.0.1:${toString net.ports.victoriaMetricsStore}";
         };
         # As tests/alerting.nix: nothing upgrades here, nor asks GitHub.
-        system.autoUpgrade.flake = "github:nnorx/nix-config";
+        system.autoUpgrade.flake = "git+ssh://git@github.com/nnorx/nix-config?ref=main";
         systemd.timers.fleet-main-revision.wantedBy = lib.mkForce [ ];
 
         # The store stops taking lines below `-storage.minFreeDiskSpaceBytes`.

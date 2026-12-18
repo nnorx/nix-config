@@ -50,8 +50,8 @@ gate, the three Pis and forge all import `modules/baseline.nix`.
   cache.nixos.org. Each build asks them
   for the store paths it needs, from the house's WAN address. A Pi that
   cannot substitute fails its upgrade, since it never builds.
-- **Flake fetches.** `nrs`, `nrb` and the Pis' upgrade fetch
-  `github:nnorx/nix-config` with `--refresh`, so GitHub sees each deploy;
+- **Flake fetches.** `nrs`, `nrb` and the Pis' upgrade fetch nix-config with
+  `--refresh` and the host's own key, so GitHub sees each deploy and its host;
   `flake.lock`'s inputs come from GitHub too.
 - **Time.** `services.timesyncd` with NixOS's default pool. Each pool server
   sees the house's address and nothing else.

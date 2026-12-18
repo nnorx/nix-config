@@ -32,8 +32,9 @@ value, and placed by host or service, never by physical location.
 | Deploy key, `id_ed25519_deploy` (`lib/deploy-keys.nix`) | The Pis' `deploy` forced command (`modules/deploy-agent.nix`) | On its machine | Its `~/.ssh` and agent, hidden from commands | README, "SSH access" | Daytime deploys stop; the nightly upgrade is unaffected | Delete the line |
 | Host key, `/etc/ssh/ssh_host_ed25519_key` | The host's SSH identity and its sops identity | sshd at first boot; forge's and vault's on a dev machine at install (laptop.md, step 1) | The host's `/etc/ssh`, root-only | Re-derive the recipient into `.sops.yaml`, `sops updatekeys` (README, "Secrets"). Copy it across a reinstall (pi-install.md) | The host cannot decrypt and locks every account at next activation (recovery.md). Recoverable while the age key is | A new host key and recipient, and new values in its sops file |
 | Backup deploy key, `unifi-backup-deploy-key` (core5) | Both off-box pushes to `homelab-state` (`modules/offbox-push.nix`) | By hand, set into sops | `secrets/core5.yaml`; GitHub holds the public half | A new pair, `sops set`, swap the repo's deploy key | Pushes fail and alert. Make another | Rotate |
+| Flake key, `/var/lib/nix-config-key/id_ed25519`, per host (`modules/nix-config-key.nix`) | Root's fetches of this repo | At activation, if missing. Add host-status's `flake-key` to the repo as a read-only deploy key | The host, root-only | Delete it, `sudo /run/current-system/activate`, swap the deploy key | Activation makes another; add it. Upgrades fail until then | Delete its deploy key, rotate |
 
-GitHub's own host key is pinned in `modules/offbox-push.nix`. It is public.
+GitHub's own host key is pinned in `lib/github-host-keys.nix`. It is public.
 
 ### WireGuard
 
@@ -130,7 +131,7 @@ every "in the password manager" here.
 
 | Account | Controls |
 |---|---|
-| GitHub | This repo and `homelab-state`: settings, merges to main, Actions secrets, the backup deploy key |
+| GitHub | This repo and `homelab-state`: settings, merges to main, Actions secrets, the deploy keys |
 | Cloudflare | The zone and the DDNS token |
 | Cachix | The cache, its signing key, push tokens |
 | healthchecks.io | The heartbeats and where they notify |

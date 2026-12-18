@@ -1,22 +1,50 @@
-# The Pis' deploy login, end to end in one VM: the forced command over ssh, each
-# verb's request reaching root through its path unit, and the refusals.
+# The Pis' deploy login, end to end: the forced command over ssh, each verb's
+# request reaching root through its path unit, and the refusals. And the
+# upgrade's fetch of the flake, with the host's own key
+# (modules/nix-config-key.nix).
 #
 # `nix build .#checks.x86_64-linux.deploy-agent`. It needs KVM, which forge's
 # daemon has; CI's vm-tests job runs it on pull requests.
 #
-# nixos-upgrade.service is a stand-in: the real one fetches main from GitHub,
-# which a VM cannot reach. What is under test is everything around it. Files
-# under /run/test steer the stand-in: `fail` makes it fail, `slow` keeps it
-# running until `slow` is removed. The reboot itself is not exercised, since
+# `github` stands in for GitHub: an sshd answering for github.com, with
+# git-shell and the repo, and a host key the machine pins in place of
+# GitHub's. nixos-upgrade.service is a stand-in too: it fetches the flake as
+# root in the real unit's environment, as nixos-rebuild would, and builds
+# nothing. Files under /run/test steer it: `fail` makes it fail, `slow` keeps
+# it running until `slow` is removed. The reboot itself is not exercised, since
 # the driver would see the VM go; its refusal during an upgrade is.
 { }:
+let
+  sshKeys = pkgs: import (pkgs.path + "/nixos/tests/ssh-keys.nix") pkgs;
+in
 {
   name = "deploy-agent";
 
+  nodes.github =
+    { pkgs, ... }:
+    {
+      services.openssh.enable = true;
+      environment.etc."ssh/ssh_host_ed25519_key" = {
+        source = (sshKeys pkgs).snakeOilEd25519PrivateKey;
+        mode = "0600";
+      };
+      users.users.git = {
+        isNormalUser = true;
+        shell = "${pkgs.git}/bin/git-shell";
+      };
+      environment.systemPackages = [ pkgs.git ];
+    };
+
   nodes.machine =
-    { lib, pkgs, ... }:
+    {
+      lib,
+      pkgs,
+      config,
+      nodes,
+      ...
+    }:
     let
-      keys = import (pkgs.path + "/nixos/tests/ssh-keys.nix") pkgs;
+      keys = sshKeys pkgs;
     in
     {
       _module.args.deployPubKeys = [ keys.snakeOilPublicKey ];
@@ -24,6 +52,14 @@
       imports = [
         ../modules/deploy-agent.nix
         ../modules/host-status.nix
+        ../modules/nix-config-key.nix
+      ];
+
+      networking.hosts.${nodes.github.networking.primaryIPAddress} = [ "github.com" ];
+      nixConfigKey.knownHosts = "github.com ${keys.snakeOilEd25519PublicKey}";
+      nix.settings.experimental-features = [
+        "nix-command"
+        "flakes"
       ];
 
       # As on the Pis, where an account nothing gives a password is locked.
@@ -40,6 +76,7 @@
       };
       systemd.services.nixos-upgrade.script = lib.mkForce ''
         echo "stand-in upgrade running"
+        nix flake metadata --refresh --json ${lib.escapeShellArg config.system.autoUpgrade.flake} >/run/test/fetched
         while [ -e /run/test/slow ]; do sleep 1; done
         if [ -e /run/test/fail ]; then
           echo "stand-in upgrade failed on purpose"
@@ -56,6 +93,7 @@
     };
 
   testScript = ''
+    import json
     import shlex
 
     def agent(verb, code=0):
@@ -72,8 +110,38 @@
         status, out = machine.execute("wc -l < /run/test/upgrades")
         return int(out) if status == 0 else 0
 
+    def as_git(cmd):
+        """Runs `cmd` on the stand-in GitHub as its git user, from its home."""
+        return github.succeed("cd /home/git && runuser -u git -- env HOME=/home/git sh -ec " + shlex.quote(cmd))
+
+    def commit(message):
+        """Commits to main on the stand-in and returns the commit's id."""
+        as_git(
+            f"cd work && echo {shlex.quote(message)} >>notes && git add -A"
+            f" && git -c user.name=test -c user.email=test@example.invalid commit -qm {shlex.quote(message)}"
+            " && git push -q origin main"
+        )
+        return as_git("git -C work rev-parse HEAD").strip()
+
+    def fetched():
+        """The revision the last upgrade fetched."""
+        return json.loads(machine.succeed("cat /run/test/fetched"))["locked"]["rev"]
+
+    start_all()
     machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("sshd.service")
+    github.wait_for_unit("sshd.service")
+
+    # Where the URL's path points: an ssh:// URL names it from the root.
+    github.succeed("install -d -o git /nnorx")
+    as_git(
+        "git init -q --bare -b main /nnorx/nix-config.git"
+        " && git init -q -b main work"
+        " && git -C work remote add origin /nnorx/nix-config.git"
+        " && echo '{ outputs = _: { }; }' >work/flake.nix"
+        " && mkdir -m 0700 .ssh"
+    )
+    first = commit("first")
 
     # A test VM boots its system without a profile. Give it one that matches,
     # so `staged` has the two sides the Pis do.
@@ -97,6 +165,56 @@
         )
         assert "staged\tyes" in agent("status")
         machine.succeed("ln -sfn \"$(readlink -f /run/booted-system)\" /nix/var/nix/profiles/system")
+
+    key = "/var/lib/nix-config-key/id_ed25519"
+
+    with subtest("activation made the fetch key, root's alone, its public half anyone's"):
+        assert machine.succeed(f"stat -c %U:%a {key}").strip() == "root:600"
+        machine.fail(f"su -s /bin/sh deploy -c 'cat {key}'")
+        pub = machine.succeed(f"su -s /bin/sh deploy -c 'cat {key}.pub'").strip()
+        assert pub.startswith("ssh-ed25519 "), pub
+        out = agent("status")
+        assert f"flake-key\t{pub}\n" in out, f"no flake-key line in:\n{out}"
+
+    with subtest("activation keeps the key it made"):
+        machine.succeed("/run/current-system/activate")
+        assert machine.succeed(f"cat {key}.pub").strip() == pub
+
+    with subtest("with the key withheld, the upgrade cannot fetch"):
+        out = agent("upgrade", code=1)
+        assert "Permission denied (publickey" in out, out
+
+    # Nick's part: the public half goes on the repo as a deploy key.
+    as_git(f"echo {shlex.quote(pub)} >.ssh/authorized_keys")
+
+    with subtest("with the key on the repo, the upgrade fetches main over ssh"):
+        agent("upgrade")
+        assert fetched() == first
+
+    with subtest("each upgrade fetches main's head, however recent"):
+        second = commit("second")
+        agent("upgrade")
+        assert fetched() == second
+
+    with subtest("a server with another host key is refused"):
+        github.succeed(
+            "mv /etc/ssh/ssh_host_ed25519_key /root/pinned"
+            " && ssh-keygen -q -t ed25519 -N ''' -f /etc/ssh/ssh_host_ed25519_key"
+            " && systemctl restart sshd"
+        )
+        out = agent("upgrade", code=1)
+        assert "Host key verification failed" in out, out
+        # Not a nixos-rebuild of the clone nix already has.
+        assert "stand-in upgrade running" not in out, out
+        github.succeed("mv /root/pinned /etc/ssh/ssh_host_ed25519_key && systemctl restart sshd")
+
+    with subtest("a key taken off the repo fails the upgrade, clone or not"):
+        as_git("mv .ssh/authorized_keys .ssh/withdrawn")
+        out = agent("upgrade", code=1)
+        assert "Permission denied (publickey" in out, out
+        assert "stand-in upgrade running" not in out, out
+        as_git("mv .ssh/withdrawn .ssh/authorized_keys")
+        agent("upgrade")
 
     with subtest("upgrade starts the unit and waits for it"):
         before = upgrades()
