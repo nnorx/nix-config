@@ -22,10 +22,10 @@ function mergedHandoff(c: Case, sha?: string): string {
   const wt = c.agentWorktree("waiting");
   c.issue("issue-1", (i) => (i.state = { name: "Handoff ready", type: "started" }));
   const prs = [
-    { number: 11, html_url: "https://github.com/test/demo/pull/11", merged_at: null, head: { sha: "0000" } },
-    { number: 12, html_url: "https://github.com/test/demo/pull/12", merged_at: "2026-10-12T08:00:00Z", head: { sha: sha ?? c.git("-C", wt, "rev-parse", "HEAD") } },
+    { number: 9, url: "https://github.com/test/demo/pull/9", headRefOid: "0000" },
+    { number: 12, url: "https://github.com/test/demo/pull/12", headRefOid: sha ?? c.git("-C", wt, "rev-parse", "HEAD") },
   ];
-  writeFileSync(`${c.dir}/github`, `200\n${JSON.stringify(prs)}\n`);
+  writeFileSync(`${c.dir}/gh-prs`, JSON.stringify(prs));
   return wt;
 }
 
@@ -42,7 +42,8 @@ function kept(c: Case, wt: string, why: string): void {
 kase("land_clean", "land: merged at the tip, clean, sessions done: all removed, Done", async (c) => {
   const wt = mergedHandoff(c);
   assert.equal((await c.ns(["run"])).status, 0);
-  assert.equal(c.count((l) => l.tool === "github" && !!l.url?.endsWith(`/repos/test/demo/pulls?state=closed&head=test:${BRANCH}`)), 1, "asked GitHub for the branch's PRs");
+  assert.equal(c.count((l) => l.tool === "gh" && l.args?.slice(0, 7).join(" ") === `pr list --repo test/demo --head ${BRANCH} --state`), 1,
+    "asked gh for the branch's merged PRs");
   assert.ok(!existsSync(wt), "the worktree removed");
   assert.ok(!c.branchExists(BRANCH), "the branch deleted");
   assert.ok(!c.gitOk("-C", c.demo, "config", "--get-regexp", `^branch\\.${BRANCH}\\.`), "the branch's config section gone");
@@ -696,7 +697,7 @@ kase("after_push_failed", "_after: a push that failed is tried again", async (c)
 
 // --- 6. tidy -----------------------------------------------------------------------------
 
-kase("tidy_refused", "tidy: GitHub's 403 ends its questions for the run", async (c) => {
+kase("tidy_refused", "tidy: gh failing ends its questions for the run", async (c) => {
   c.repo("demo");
   c.git("-C", c.demo, "remote", "set-url", "origin", "https://github.com/test/demo");
   for (const n of [1, 2]) {
@@ -707,11 +708,11 @@ kase("tidy_refused", "tidy: GitHub's 403 ends its questions for the run", async 
       started: "2026-10-12T00:00:00Z", since: "2026-10-12T00:00:00Z",
     }));
   }
-  writeFileSync(`${c.dir}/github`, '403\n{"message": "API rate limit exceeded"}\n');
+  writeFileSync(`${c.dir}/gh-fail`, "");
   const { status, out } = await c.ns(["run"]);
   assert.equal(status, 0);
-  assert.equal(c.count((l) => l.tool === "github"), 1, "GitHub asked once");
-  assert.ok(out.includes("GitHub refused"), out);
+  assert.equal(c.count((l) => l.tool === "gh"), 1, "gh asked once");
+  assert.ok(out.includes("gh could not say whether"), out);
   assert.ok(existsSync(`${c.state}/TST-1.json`) && existsSync(`${c.state}/TST-2.json`), "both issues kept");
   assert.equal(c.ops("issueUpdate").length, 0, "neither moved");
 });

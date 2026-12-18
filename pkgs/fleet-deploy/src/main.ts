@@ -416,7 +416,7 @@ async function waitForCache(upgrading: Row[]): Promise<void> {
   const tops = await toplevels;
   if (!tops.hosts) {
     process.stderr.write(tops.err);
-    die(`could not evaluate github:nnorx/nix-config/${main}`);
+    die(`could not evaluate ${flakeAt(main)}`);
   }
   const path = (r: Row) => tops.hosts?.[r.host]?.toplevel ?? "";
   let missing = upgrading;
@@ -678,11 +678,11 @@ async function fleetDeploy(argv: string[]): Promise<void> {
     // What GitHub calls main, which is what the hosts' upgrade fetches.
     if ((await run("git", ["-C", root, "fetch", "--quiet", "origin", "main"])).status !== 0) die("could not fetch main");
     main = (await run("git", ["-C", root, "rev-parse", "FETCH_HEAD"])).stdout.trim();
-    // From main on GitHub, as the hosts fetch it, so a Pi added or retimed
-    // there is deployed as main has it and each toplevel is the path their
+    // The commit just fetched, not the checkout, so a Pi added or retimed on
+    // main is deployed as main has it and each toplevel is the path their
     // upgrade asks the cache for.
     pis = await hostsOf(
-      `github:nnorx/nix-config/${main}`,
+      flakeAt(main),
       `
     at = c.config.system.autoUpgrade.dates;
     window = c.config.system.autoUpgrade.rebootWindow;
@@ -704,7 +704,7 @@ async function fleetDeploy(argv: string[]): Promise<void> {
     // The toplevels are most of evaluating main and wanted only at the cache
     // step, so they run beside the brief, whose side for main every revision
     // shares.
-    toplevels = evalHosts(`github:nnorx/nix-config/${main}`, "toplevel = c.config.system.build.toplevel.outPath;", hosts);
+    toplevels = evalHosts(flakeAt(main), "toplevel = c.config.system.build.toplevel.outPath;", hosts);
     void side(main, hosts);
   }
 

@@ -275,7 +275,7 @@ this first. The sandbox's `allowedDomains` limits what commands reach, not
 what Claude Code itself sends.
 
 **The night shift** (`hosts/forge/night-shift.nix`). Linear gets issue state
-and comments; GitHub's API is asked, without a token, whether each PR has
+and comments; GitHub is asked through gh, as Nick, whether each PR has
 merged; ntfy.sh gets an issue's identifier, its Linear URL and a few words
 ("NNO-12: Handoff ready"), never its title, since a title can describe the
 house.

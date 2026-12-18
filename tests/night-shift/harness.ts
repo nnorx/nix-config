@@ -3,9 +3,9 @@
 // config, and power supplies that say it is on AC. The dispatcher runs there
 // through night-shift.sh, as the timer runs it, with an environment of the
 // case's own. The stubs under stubs/ come first on PATH, as claude,
-// systemd-run, bwrap, systemctl and nix, and for work mode osascript, gh,
+// systemd-run, bwrap, systemctl, nix and gh, and for work mode osascript,
 // caffeinate and launchctl; everything else is real, git included. http.ts
-// serves Linear, GitHub and ntfy on loopback, each request answered by
+// serves Linear and ntfy on loopback, each request answered by
 // stubs/curl. Nothing reaches the network, the real claude, or Nick's own
 // state directory.
 //
@@ -140,7 +140,6 @@ export class Case {
       NIGHT_SHIFT_PROJECTS: `${this.dir}/projects`, NIGHT_SHIFT_TS: ts, NIGHT_SHIFT_READ_AT: readAt, NIGHT_SHIFT_POWER: `${this.dir}/power`,
       NIGHT_SHIFT_MAX: "2", NIGHT_SHIFT_STALL_HOURS: "4", NIGHT_SHIFT_FAILED_RUNS: "3",
       NIGHT_SHIFT_LINEAR_URL: `http://127.0.0.1:${port}/${this.name}/graphql`,
-      NIGHT_SHIFT_GITHUB_URL: `http://127.0.0.1:${port}/${this.name}/github`,
       ...extra,
     };
   }

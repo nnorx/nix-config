@@ -24,7 +24,7 @@ import {
 } from "./repo.ts";
 import { cmp, commonDir, die, Fatal, git, now, relay, say, warn } from "./util.ts";
 import {
-  bootstrap, type Labelled, labelled, mergedPrGh, overrides, refusal, type RepoConf, repoDir, type WorkConfig, writeLocalSettings,
+  bootstrap, type Labelled, labelled, overrides, refusal, type RepoConf, repoDir, type WorkConfig, writeLocalSettings,
   writeSettings,
 } from "./work.ts";
 
@@ -783,11 +783,10 @@ class Run {
    * One request per 50 issues, Linear's default page, so an issue missing
    * from an answer does not exist. includeArchived matches what an issue's
    * own query finds, so one archived while waiting is judged by its state.
-   * GitHub allows 60 requests an hour without a token, for every caller on
-   * forge's address, so it is asked once a run for each issue in Handoff
-   * ready, the longest unasked first, and not again in a run it refuses. In
-   * work mode refused issues are asked about too, so one that closes is
-   * forgotten, and gh, with Nick's login, says what merged.
+   * gh, with Nick's login, says what merged: once a run for each issue in
+   * Handoff ready, the longest unasked first, and not again in a run where
+   * it could not say. In work mode refused issues are asked about too, so one
+   * that closes is forgotten.
    */
   async tidy(): Promise<void> {
     const phases = this.work ? ["waiting", "refused"] : ["waiting"];
@@ -821,12 +820,10 @@ class Run {
           const slug = githubRepo(s.repo);
           if (!slug) continue;
           update(f, (u) => (u.checked = now()));
-          const pr = await mergedPr(this.env, slug, s.branch);
-          if (pr === "refused") {
-            warn("GitHub refused, likely its hourly limit; merged PRs are looked for next run");
+          const pr = mergedPr(slug, s.branch);
+          if (pr === "failed") {
+            warn(`gh could not say whether ${s.ident} merged; merged PRs are looked for next run`);
             github = false;
-          } else if (pr === "offline") {
-            warn(`GitHub did not answer for ${s.ident}`);
           } else if (pr) {
             update(f, (u) => (u.merged = pr));
             await child("_land", f, () => this.land(f));
@@ -847,7 +844,7 @@ class Run {
     if (i.state.type !== "completed") return;
     if (s.phase !== "waiting") return this.forget(f, "completed");
     const slug = githubRepo(s.repo);
-    const pr = slug ? mergedPrGh(slug, s.branch) : null;
+    const pr = slug ? mergedPr(slug, s.branch) : null;
     if (pr === "failed") {
       warn(`gh could not say whether ${s.ident} merged; the next run asks again`);
     } else if (pr) {

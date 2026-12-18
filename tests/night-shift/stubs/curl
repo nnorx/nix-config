@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2016 # jq's variables, and the queries', not the shell's
-# curl, for harness.ts's cases. Answers the dispatcher's three kinds of
+# curl, for harness.ts's cases. Answers the dispatcher's two kinds of
 # request from the case's directory, $NS_CASE, and appends each to its
 # log.jsonl, one JSON object a line, for the case to assert on:
 #
@@ -16,9 +16,6 @@
 #           status, documents: [{id, title, content, updatedAt, url}]}. With
 #           linear/lag, lists lag the first doc write, as Linear's can. With
 #           linear/down-on-<op>, that op alone fails as linear-down does.
-#   GitHub  https://api.github.com/..., read with -w '\n%{http_code}'. The
-#           answer is the file github: the status code on its first line, the
-#           body after it; with no such file, 200 and []. {tool: "github", url}.
 #   ntfy    the URL in the -K config, as notify() passes it. Fails as curl -f
 #           does when the file ntfy-fail exists. {tool: "ntfy", url, title, body}.
 #
@@ -186,16 +183,6 @@ if [[ $url == https://api.linear.app/graphql ]]; then
     issueCreate) echo '{"data": {"issueCreate": {"success": true, "issue": {"identifier": "TST-99", "url": "https://linear.app/test/issue/TST-99"}}}}' ;;
     *) echo '{"errors": [{"message": "the curl stub does not know this query"}]}' ;;
   esac
-elif [[ $url == https://api.github.com/* ]]; then
-  record --arg url "$url" '{tool: "github", url: $url}'
-  if [[ -f $dir/github ]]; then
-    code=$(head -n 1 "$dir/github")
-    tail -n +2 "$dir/github"
-  else
-    code=200
-    echo '[]'
-  fi
-  printf '\n%s' "$code"
 elif [[ $config == "url = "* ]]; then
   record --arg url "$url" --arg t "$title" --arg b "$data" '{tool: "ntfy", url: $url, title: $t, body: $b}'
   if [[ -f $dir/ntfy-fail ]]; then

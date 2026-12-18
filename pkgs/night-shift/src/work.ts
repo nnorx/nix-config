@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 import type { Env } from "./env.ts";
 import type { Change, Issue } from "./issues.ts";
 import { latest } from "./machine.ts";
-import type { Merged } from "./repo.ts";
 import { die, isFile, run } from "./util.ts";
 
 // Work mode: a Mac at work, against a Linear team Nick shares. Each team's
@@ -229,23 +228,6 @@ export function refusal(i: Issue, l: Labelled | undefined, viewer: string): stri
     h.createdAt > l.createdAt && h.actorId !== viewer && (h.updatedDescription === true || (h.fromTitle ?? null) !== null)
   );
   return edited ? "someone else changed its title or description after you added the label" : "";
-}
-
-/**
- * The PR from the branch that merged, from gh: a private repository answers
- * only with a token. Read-only, and here, outside the sandbox, is the one
- * place that has Nick's login. "failed" when gh could not say.
- */
-export function mergedPrGh(slug: string, branch: string): Merged | null | "failed" {
-  const r = run("gh", ["pr", "list", "--repo", slug, "--head", branch, "--state", "merged", "--json", "number,url,headRefOid"]);
-  if (r.status !== 0) return "failed";
-  try {
-    const prs = JSON.parse(r.stdout) as { number: number; url: string; headRefOid: string }[];
-    const pr = prs.reduce<(typeof prs)[number] | undefined>((a, p) => (!a || p.number > a.number ? p : a), undefined);
-    return pr ? { number: pr.number, url: pr.url, sha: pr.headRefOid } : null;
-  } catch {
-    return "failed";
-  }
 }
 
 const real = (p: string) => {
