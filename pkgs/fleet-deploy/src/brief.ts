@@ -79,7 +79,6 @@ const byArea: Record<string, Action> = {
   boot: "arm + boot + reboot",
   reboot: "arm + boot + reboot",
   network: "arm + boot + reboot",
-  addressing: "arm + boot + reboot",
   access: "arm + switch",
   firewall: "arm + switch",
 };
@@ -92,7 +91,11 @@ export function action(host: string, file: string): { action: Action; why: strin
   try {
     const b: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (idx(idx(b, "verdict"), "level") === "unknown") return undefined;
-    const findings = [...each(or(() => idx(idx(idx(b, "hosts"), host), "findings"), [])), ...each(idx(b, "plan"))];
+    // The host's own findings alone. The plan's are about the fleet: its
+    // addressing finding asks that the hosts deployed by hand be deployed,
+    // which this is, and a change to a server's own networking is that
+    // server's network finding.
+    const findings = each(or(() => idx(idx(idx(b, "hosts"), host), "findings"), []));
     const asked = findings.map((f) => idx(f, "area")).filter((a): a is string => typeof a === "string" && a in byArea);
     const most = Math.max(0, ...asked.map((a) => actions.indexOf(byArea[a]!)));
     return { action: actions[most]!, why: [...new Set(asked.filter((a) => actions.indexOf(byArea[a]!) === most))] };

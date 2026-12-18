@@ -89,6 +89,19 @@ t_server_network_reboots_gate() {
   confirmed gate || fail "not confirmed"
 }
 
+# The plan's addressing finding asks that gate be deployed, not rebooted.
+t_server_addressing_plan_switches() {
+  servers
+  brief "be there" gate stub
+  jq '.plan = [{level: "be there", area: "addressing"}]' "$c/brief.json" >"$c/plan.json"
+  mv "$c/plan.json" "$c/brief.json"
+  run gate <<<y
+  expect_status 0
+  expect_steps gate "sudo -v" "nixos-rebuild switch"
+  grep -q 'deploy-guard arm\|systemctl reboot' "$c/log" && fail "armed or rebooted for the plan's addressing"
+  expect_main gate
+}
+
 t_server_no_brief_reboots() {
   servers
   echo "$other" >"$c/gate/revision"
