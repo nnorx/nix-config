@@ -44,7 +44,12 @@ export function maybe(cmd: string, ...args: string[]): string | undefined {
 
 /** Straight to the terminal, so git and gh color as they would. */
 export function shown(cmd: string, ...args: string[]): number {
-  return spawnSync(cmd, args, { stdio: ["ignore", "inherit", "inherit"] }).status ?? 1;
+  return shownWith(process.env, cmd, ...args);
+}
+
+/** As shown, in env. */
+export function shownWith(env: NodeJS.ProcessEnv, cmd: string, ...args: string[]): number {
+  return spawnSync(cmd, args, { env, stdio: ["ignore", "inherit", "inherit"] }).status ?? 1;
 }
 
 /** As shown, or the run ends with its status. */

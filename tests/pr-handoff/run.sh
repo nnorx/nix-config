@@ -46,7 +46,7 @@ base=$(git -C "$work/seed" rev-parse HEAD)
 c="" co="" origin="" hand="" from="" status=0
 begin() {
   c=$work/$1
-  from=""
+  from="" repos=""
   co=$c/checkout
   origin=$c/origin.git
   mkdir -p "$c"
@@ -70,7 +70,7 @@ commit() {
 # run [args]: the script, from $from if a case sets it, else the checkout.
 run() {
   status=0
-  (cd "${from:-$co}" && PH=$c PR_HANDOFF_TTY=$c/answers PR_HANDOFF_POLL_MS=1 PATH=$bin:$PATH \
+  (cd "${from:-$co}" && PH=$c PR_HANDOFF_REPOS=${repos:-$co} PR_HANDOFF_TTY=$c/answers PR_HANDOFF_POLL_MS=1 PATH=$bin:$PATH \
     node "$script" "$@") >"$c/out" 2>&1 || status=$?
 }
 
@@ -100,6 +100,7 @@ case_() {
 source "$here/merge.sh"
 source "$here/wait.sh"
 source "$here/gate.sh"
+source "$here/pin.sh"
 
 t_publish() {
   commit a.txt
@@ -270,6 +271,10 @@ case_ gate-declined t_gate_declined
 case_ gate-behind t_gate_behind
 case_ checks-unpassed t_checks_unpassed
 case_ checks-escape t_checks_escape
+case_ pin-publish-gitfile t_pin_publish_gitfile
+case_ pin-publish-commondir t_pin_publish_commondir
+case_ pin-merge t_pin_merge
+case_ pin-unlisted t_pin_unlisted
 case_ wait-merge t_wait_merge
 case_ wait-no-squash t_wait_no_squash
 case_ wait-declined t_wait_declined

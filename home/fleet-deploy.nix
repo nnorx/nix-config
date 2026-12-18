@@ -20,6 +20,7 @@
     (pkgs.callPackage ../pkgs/fleet-deploy {
       deployKey = "${config.home.homeDirectory}/.ssh/id_ed25519_deploy";
       serverKey = "${config.home.homeDirectory}/.ssh/id_ed25519_pis";
+      repo = "${config.home.homeDirectory}/projects/nix-config";
     })
   ];
 }

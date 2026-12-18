@@ -46,6 +46,7 @@ import { basename, join } from "node:path";
 import { Briefs, evalHosts, flakeAt, level, reboots } from "./brief.ts";
 import { Answers, die, Exit, Fatal, get, grid, killAll, Log, run, say, short, since, sleep, step, took, words, type Ran } from "./proc.ts";
 import { deployServers, serversStopped } from "./servers.ts";
+import { checkoutAround, pin } from "../../night-shift/src/pin.ts";
 
 const USAGE = "usage: fleet-deploy [pi...] | fleet-deploy gate|vault... | fleet-deploy status|hold|release [pi...]\n";
 const REPO = "https://github.com/nnorx/nix-config";
@@ -513,12 +514,16 @@ async function fleetDeploy(argv: string[]): Promise<void> {
     throw new Usage();
   }
 
-  const top = await run("git", ["rev-parse", "--show-toplevel"], { err: "none" });
-  if (top.status !== 0) {
-    process.stderr.write("fleet-deploy: run it from a nix-config checkout\n");
+  // The main checkout FLEET_DEPLOY_REPO names (home/fleet-deploy.nix), from it
+  // or a worktree of it. Never a worktree's own .git, whose agent chooses the
+  // config git would read (night-shift's pin.ts).
+  const top = checkoutAround(process.cwd());
+  const repo = process.env.FLEET_DEPLOY_REPO ?? "";
+  if (!top || !repo || !pin(repo, top)) {
+    process.stderr.write(`fleet-deploy: run it from ${repo || "the nix-config checkout"} or a worktree of it\n`);
     throw new Exit(64);
   }
-  root = top.stdout.replace(/\n+$/, "");
+  root = repo;
   if (!(await run("git", ["-C", root, "remote", "get-url", "origin"], { err: "none" })).stdout.includes("nnorx/nix-config")) {
     process.stderr.write(`fleet-deploy: ${root} is not a nix-config checkout\n`);
     throw new Exit(64);

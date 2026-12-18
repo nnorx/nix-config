@@ -111,7 +111,7 @@ t_phm() {
     local flags=()
     [[ $sh != zsh ]] || flags=(-f)
     # shellcheck disable=SC2016
-    (cd "$c/wt" && PH=$c PR_HANDOFF_TTY=$c/answers PATH=$c/bin:$bin:$PATH \
+    (cd "$c/wt" && PH=$c PR_HANDOFF_REPOS=$co PR_HANDOFF_TTY=$c/answers PATH=$c/bin:$bin:$PATH \
       "$sh" "${flags[@]}" -c '. "$1"; phm 7; rc=$?; printf "pwd=%s rc=%s\n" "$PWD" "$rc"' _ "$root/home/pr-handoff.sh") \
       >"$c/out" 2>&1 || true
     expect_out "pwd=$co rc=0"

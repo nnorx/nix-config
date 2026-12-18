@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { pin, pinnedEnv } from "./pin.ts";
 
 /** An expected failure: printed as "night-shift: <message>", exit 1. */
 export class Fatal extends Error {}
@@ -29,14 +30,21 @@ export interface Ran {
 }
 
 /** A command to completion, stdin closed. `missing` when it is not on PATH. */
-export function run(cmd: string, args: string[], cwd?: string): Ran {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+export function run(cmd: string, args: string[], cwd?: string, env?: NodeJS.ProcessEnv): Ran {
+  const r = spawnSync(cmd, args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const missing = (r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
   return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "", missing };
 }
 
 export function git(dir: string, ...args: string[]): Ran {
   return run("git", ["-C", dir, ...args]);
+}
+
+/** git in an agent's worktree of repo, with repo's .git pinned (pin.ts); a failure when it is not one. */
+export function gitAt(repo: string, worktree: string, ...args: string[]): Ran {
+  const p = pin(repo, worktree);
+  if (!p) return { status: 1, stdout: "", stderr: `${worktree} is not a worktree of ${repo}`, missing: false };
+  return run("git", ["-C", worktree, ...args], undefined, pinnedEnv(p));
 }
 
 /** The repository's shared .git directory, for a checkout or a worktree. */

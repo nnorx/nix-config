@@ -22,7 +22,7 @@ import { promptNew, promptResume, workPromptNew, workPromptResume } from "./prom
 import {
   addWorktree, archive, discardStart, fetchBase, githubRepo, type Merged, mergedPr, onBranch, readAgentFile, resultPath, tip,
 } from "./repo.ts";
-import { cmp, commonDir, die, Fatal, git, now, relay, say, warn } from "./util.ts";
+import { cmp, commonDir, die, Fatal, git, gitAt, now, relay, say, warn } from "./util.ts";
 import {
   bootstrap, type Labelled, labelled, overrides, refusal, type RepoConf, repoDir, type WorkConfig, writeLocalSettings,
   writeSettings,
@@ -641,7 +641,7 @@ class Run {
     // The files setup left untracked, before the agent has written anything,
     // for land to tell from the agent's work. Not tracked files setup changed:
     // the agent may change one of those too, a lockfile say.
-    const setup = git(worktree, "status", "--porcelain", "--untracked-files=all").stdout.split("\n").filter((x) => x.startsWith("?? "));
+    const setup = gitAt(repo, worktree, "status", "--porcelain", "--untracked-files=all").stdout.split("\n").filter((x) => x.startsWith("?? "));
     const result = resultPath(repo, ident);
     writeIssue(i, this.viewer, result);
     // No MCP servers: the repo's own include Linear's, through which a session
@@ -704,12 +704,12 @@ class Run {
     } else if (busy.length) {
       keep = `a session there is still at work: ${busy.map((x) => `${x.id} is ${x.state}`).join(", ")}.`;
     } else if (existsSync(s.worktree)) {
-      if (!at || !onBranch(s.worktree, s.branch)) {
+      if (!at || !onBranch(s.repo, s.worktree, s.branch)) {
         keep = `it is no longer on \`${s.branch}\`.`;
       } else {
         // Untracked files that setup left are not the agent's work. File by
         // file, so one the agent added inside a directory of setup's shows.
-        const st = git(s.worktree, "status", "--porcelain", "--untracked-files=all");
+        const st = gitAt(s.repo, s.worktree, "status", "--porcelain", "--untracked-files=all");
         const dirty = trimEnd(st.stdout + st.stderr).split("\n")
           .filter((x) => x && !(s.setup ?? []).includes(x) && !(x.startsWith("?? ") && placeholder(`${s.worktree}/${x.slice(3)}`)))
           .join("\n");
