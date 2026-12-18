@@ -1,9 +1,9 @@
 # vault
 
 The NAS: a Ryzen desktop tower with no integrated graphics, its system on a
-SATA SSD, on switch port 4. It deploys by hand with `nrs`, as gate does. Its
-disk unlocks at boot through Tang on core5 or lifeline, or by the passphrase
-at a console.
+SATA SSD, on switch port 4. It deploys with `fleet-deploy vault`, as gate
+does. Its disk unlocks at boot through Tang on core5 or lifeline, or by the
+passphrase at a console.
 
 ## Firmware
 
@@ -67,7 +67,7 @@ fleet-tang-binding`. Renumbering vault or a Pi means binding again.
 the password manager beside the passphrase. `cryptsetup luksHeaderBackup`
 writes it read-only; `luksHeaderRestore` puts it back.
 
-**Drills**, after binding, after an `nrs` whose brief shows the boot path
+**Drills**, after binding, after a deploy whose brief shows the boot path
 changing, and after a change to Tang:
 
 | Before rebooting vault | Expected |
@@ -77,7 +77,7 @@ changing, and after a change to Tang:
 | The same on lifeline, core5 started | Unlocks through core5 |
 | Both stopped | The prompt waits; starting either unlocks it |
 
-A boot-path `nrs` goes behind `deploy-guard arm`, as on gate
+`fleet-deploy vault` checks Tang before a guarded reboot
 ([recovery.md](recovery.md#deploy-guard)).
 
 ## The array

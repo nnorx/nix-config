@@ -33,7 +33,7 @@ fi
 
 bin=$work/bin
 mkdir -p "$bin"
-for tool in ssh ssh-add nix curl sleep date; do
+for tool in ssh ssh-add nix curl sleep date ip; do
   printf '#!%s\nexec %q %q %s "$@"\n' "$BASH" "$BASH" "$here/stub.sh" "$tool" >"$bin/$tool"
   chmod +x "$bin/$tool"
 done
@@ -100,7 +100,7 @@ brief() {
 # in $c/out and its exit code in $status.
 run() {
   status=0
-  (cd "$c/checkout" && FD=$c FLEET_DEPLOY_KEY=$c/key PATH=$bin:$PATH \
+  (cd "$c/checkout" && FD=$c FLEET_DEPLOY_KEY=$c/key FLEET_DEPLOY_SERVER_KEY=$c/key PATH=$bin:$PATH \
     node "$script" "$@") >"$c/out" 2>&1 || status=$?
 }
 
@@ -132,6 +132,7 @@ case_() {
 
 source "$here/brief.sh"
 source "$here/plan.sh"
+source "$here/servers.sh"
 
 t_routine() {
   run <<<y
@@ -285,14 +286,6 @@ t_main_moved_stops() {
   expect_status 1
   expect_upgrades lifeline
   expect_out "not main"
-}
-
-t_gate_refused() {
-  run gate </dev/null
-  expect_status 1
-  expect_out "gate is deployed by hand"
-  grep -q '^ssh ' "$c/log" && fail "logged in somewhere"
-  true
 }
 
 t_hold_verb() {

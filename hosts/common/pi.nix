@@ -29,7 +29,7 @@ let
 in
 {
   # Starting the upgrade by day, for forge's fleet-deploy. Here for the same
-  # reason the upgrade is: gate is deployed by hand, with its sudo password.
+  # reason the upgrade is: gate and vault deploy through a login with sudo.
   imports = [ ../../modules/deploy-agent.nix ];
 
   # mkDefault, like everything else in this file, so a Pi can stay manual

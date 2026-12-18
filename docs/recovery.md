@@ -13,29 +13,31 @@ no way in except the stick.
 
 ## deploy-guard
 
-`nixos-rebuild test` is the normal way to try a risky change without committing
-to it: it activates without touching the bootloader, so a reboot undoes it. That
-does not cover boot-time changes. Interface renames land in udev at device
-enumeration, and initrd or bootloader changes never take effect at all, so those
-need `boot` plus a reboot, the form that can leave an unreachable box.
-
-[`modules/deploy-guard.nix`](../modules/deploy-guard.nix) closes that gap. Arm
-before rebooting; if the new generation comes up and nobody confirms within the
-window, the box returns itself to the generation that was running when it was
-armed.
+`nixos-rebuild test` tries a change that a reboot undoes, which cannot cover an
+interface rename, the initrd or the bootloader: those need `boot` and a reboot,
+the form that can leave an unreachable box.
+[`modules/deploy-guard.nix`](../modules/deploy-guard.nix) closes that gap. Armed
+before the reboot, a box whose new generation nobody confirms in time returns
+itself to the one it ran when armed.
 
 ```bash
 sudo deploy-guard arm 15
 nrb && sudo reboot
-# once you are back in:
-sudo deploy-guard confirm
+sudo deploy-guard confirm    # once you are back in
 ```
 
-`deploy-guard status` says whether one is armed and which generation is running.
+`deploy-guard status` says whether one is armed. An arm lasts until `confirm`,
+the rollback, or six hours, so a reboot during the countdown, a power cut
+included, starts it again. `disarm` ends one abandoned after a failed `nrb`.
 
-An arm lasts until `confirm`, the rollback, or six hours, so a reboot during the
-countdown, a power cut included, starts it again. `disarm` ends one abandoned
-after a failed `nrb`.
+`fleet-deploy gate|vault` arms as the brief asks, and confirms once a fresh login
+finds main running with no new failed units. Away, gate only switches.
+
+| The brief finds | fleet-deploy runs |
+|---|---|
+| Boot path, kernel, networking, or no brief | `boot`, arm, reboot |
+| Logins or firewall | arm, `switch` |
+| Anything else | `switch` |
 
 It is on gate and vault, not fleet-wide: the Pis are a card-pull away from
 recovery, gate is the host where an unreachable box means the house has no

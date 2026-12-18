@@ -3,6 +3,7 @@
 // FLEET_DEPLOY_KEY naming the deploy key.
 //
 //   fleet-deploy [host...]                   deploy main, by default to every Pi
+//   fleet-deploy gate|vault...               main to the servers instead: servers.ts
 //   fleet-deploy status|hold|release [host...]
 //
 // Run from a nix-config checkout. status, hold and release read the Pis from
@@ -32,20 +33,21 @@
 // canary failing starts no other host, so a bad main reaches one resolver;
 // after any failure nothing more is asked of a host, and the run waits for
 // what the others are doing. Neither that nor Ctrl-C stops a host: what was
-// asked for belongs to systemd on the Pi. gate is deployed by hand.
+// asked for belongs to systemd on the Pi.
 //
 // Each step's line ends with how long it took, and a deploy ends with a bell
 // and a table of them per host.
 //
 // confirm() is the one place a host's go-ahead is decided.
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { level, reboots } from "./brief.ts";
-import { Answers, die, Exit, Fatal, indent, killAll, Log, run, say, step, took, type Ran } from "./proc.ts";
+import { Briefs, evalHosts, flakeAt, level, reboots } from "./brief.ts";
+import { Answers, die, Exit, Fatal, get, grid, killAll, Log, run, say, short, since, sleep, step, took, words, type Ran } from "./proc.ts";
+import { deployServers, serversStopped } from "./servers.ts";
 
-const USAGE = "usage: fleet-deploy [host...] | fleet-deploy status|hold|release [host...]\n";
+const USAGE = "usage: fleet-deploy [pi...] | fleet-deploy gate|vault... | fleet-deploy status|hold|release [pi...]\n";
 const REPO = "https://github.com/nnorx/nix-config";
 const CACHE = "https://nnorx-nix-config.cachix.org";
 
@@ -87,28 +89,10 @@ let root = "";
 let tmp = "";
 let main = "";
 let pis: Record<string, Pi> = {};
-let deploying: string[] = [];
+let briefs: Briefs | undefined;
 let toplevels: Promise<{ hosts?: Record<string, Pi>; err: string }> = Promise.resolve({ err: "" });
 /** The first host that failed, after which nothing more is asked of a host. */
 let failed = "";
-
-const since = (t: number) => performance.now() - t;
-const short = (rev: string) => rev.slice(0, 12);
-
-/** One fact from a status, by key, as awk would give it. */
-function get(key: string, status: string): string {
-  return status
-    .split("\n")
-    .map((l) => l.split("\t"))
-    .filter((f) => f[0] === key)
-    .map((f) => f[1] ?? "")
-    .join("\n");
-}
-
-const words = (s: string) => s.split(/\s+/).filter(Boolean);
-
-// sleep and date are commands, not timers, so the tests' stand-ins answer.
-const sleep = (s: number) => run("sleep", [String(s)]);
 
 /**
  * One request to a host's deploy login, given up after that long. timeout
@@ -142,127 +126,11 @@ function agent(seconds: number, host: string, verb: string, out: Parameters<type
   );
 }
 
-/**
- * Every host in a flake that upgrades itself, or those of them named, with
- * the facts named, each a Nix binding over its config `c`. No hosts when it
- * did not evaluate, with nix's error.
- */
-async function evalHosts(flake: string, facts: string, only?: string[]): Promise<{ hosts?: Record<string, Pi>; err: string }> {
-  const pick = only ? `builtins.intersectAttrs { ${only.map((h) => `${JSON.stringify(h)} = null;`).join(" ")} }` : "";
-  const apply = `
-    cs: builtins.mapAttrs (_: c: { ${facts} }) (${pick} (builtins.removeAttrs cs
-      (builtins.filter (n: !cs.\${n}.config.system.autoUpgrade.enable) (builtins.attrNames cs))))
-  `;
-  const r = await run("nix", ["eval", "--json", "--accept-flake-config", `${flake}#nixosConfigurations`, "--apply", apply], {
-    err: "keep",
-  });
-  try {
-    if (r.status === 0) return { hosts: JSON.parse(r.stdout) as Record<string, Pi>, err: "" };
-  } catch {
-    // As a failed evaluation.
-  }
-  return { err: r.stderr };
-}
-
 async function hostsOf(flake: string, facts: string): Promise<Record<string, Pi>> {
-  const r = await evalHosts(flake, facts);
+  const r = await evalHosts<Pi>(flake, facts);
   if (r.hosts) return r.hosts;
   process.stderr.write(r.err);
   die(`could not evaluate ${flake}`);
-}
-
-// --- The brief ---------------------------------------------------------------
-
-interface Brief {
-  /** The brief, as preflight's --json writes it. */
-  json?: string;
-  /** What went wrong: nix's or jq's error, or the base not evaluating. */
-  err?: string;
-}
-
-const flakeAt = (rev: string) => `git+file://${root}?rev=${rev}`;
-
-// Each started once.
-const sides = new Map<string, Promise<Ran>>();
-const briefs = new Map<string, Promise<Brief>>();
-let program: Promise<string | undefined> | undefined;
-
-/** main's scripts/preflight-eval.nix at a revision, for the hosts named, or every host. */
-function side(rev: string, names: string[] | null): Promise<Ran> {
-  const k = `${rev} ${names?.join(" ") ?? "*"}`;
-  let p = sides.get(k);
-  if (p) return p;
-  // Every host by name, since with no names preflight-eval.nix adds the homes.
-  const all = `builtins.attrNames (builtins.getFlake "${flakeAt(rev)}").nixosConfigurations`;
-  const only = names ? `[ ${names.map((n) => JSON.stringify(n)).join(" ")} ]` : all;
-  const expr = `import "\${builtins.getFlake "${flakeAt(main)}"}/scripts/preflight-eval.nix" { ref = "${flakeAt(rev)}"; hosts = ${only}; }`;
-  p = run("nix", ["eval", "--impure", "--json", "--expr", expr], { err: "keep" });
-  sides.set(k, p);
-  return p;
-}
-
-/** main's scripts/preflight-brief.jq, as a file. */
-function briefProgram(): Promise<string | undefined> {
-  program ??= run("git", ["-C", root, "show", `${main}:scripts/preflight-brief.jq`], { err: "none" }).then((r) => {
-    if (r.status !== 0) return undefined;
-    const file = join(tmp, "preflight-brief.jq");
-    writeFileSync(file, r.stdout);
-    return file;
-  });
-  return program;
-}
-
-/**
- * main against a revision, as preflight.sh briefs it, but for the hosts being
- * deployed. preflight's addressing finding weighs the hosts that upgrade
- * themselves against those deployed by hand, so a change to lib/net.nix
- * briefs every host. No package versions: fleet-deploy shows the level alone.
- */
-async function makeBrief(rev: string): Promise<Brief> {
-  const diff = await run("git", ["-C", root, "diff", "--name-only", rev, main], { err: "keep" });
-  if (diff.status !== 0) return { err: diff.stderr };
-  const files = diff.stdout.split("\n").filter(Boolean);
-  const names = files.includes("lib/net.nix") ? null : deploying;
-  const [jq, head, base] = await Promise.all([briefProgram(), side(main, names), side(rev, names)]);
-  if (!jq) return { err: `main has no scripts/preflight-brief.jq` };
-  if (head.status !== 0) return { err: head.stderr };
-  // As in preflight.sh: a base that does not evaluate makes the brief unknown.
-  const ok = base.status === 0;
-  const input = join(tmp, `brief-input-${rev}.json`);
-  writeFileSync(
-    input,
-    `{"head": ${head.stdout}, "base": ${ok ? base.stdout : '{"hosts": {}, "homes": {}}'}, "ok": ${ok},
-      "files": ${JSON.stringify(files)}, "versions": {}, "rev": "${short(rev)}"}`,
-  );
-  const r = await run("jq", ["-r", "--arg", "format", "json", "-f", jq, input], { err: "keep" });
-  if (r.status !== 0) return { err: r.stderr };
-  const json = join(tmp, `brief-${rev}.json`);
-  writeFileSync(json, r.stdout);
-  return { json, err: ok ? undefined : base.stderr };
-}
-
-/** The brief for a revision, made once however many hosts run it. */
-function briefFor(rev: string): Promise<Brief> {
-  let p = briefs.get(rev);
-  if (!p) {
-    p = makeBrief(rev).catch((e: unknown) => ({ err: String(e) }));
-    briefs.set(rev, p);
-  }
-  return p;
-}
-
-/** A commit on main, which a dirty tree's or a branch's revision is not. */
-async function onMain(rev: string): Promise<boolean> {
-  return /^[0-9a-f]{40}$/.test(rev) && (await run("git", ["-C", root, "merge-base", "--is-ancestor", rev, main], { err: "none" })).status === 0;
-}
-
-/** nix's error without its warnings, and its end, where the reason is. */
-function tail(err: string): string {
-  return err
-    .split("\n")
-    .filter((l) => l && !l.startsWith("warning:"))
-    .slice(-15)
-    .join("\n");
 }
 
 // --- The plan ----------------------------------------------------------------
@@ -311,10 +179,10 @@ async function plan(row: Row): Promise<void> {
 
   t = performance.now();
   let rb: boolean | undefined;
-  if (!(await onMain(row.rev))) {
+  if (!(await briefs!.onMain(row.rev))) {
     log.say(`!! runs ${short(row.rev)}, which is not a commit on main, so there is no brief for it.`);
   } else {
-    const b = await briefFor(row.rev);
+    const b = await briefs!.for(row.rev);
     if (b.json) {
       row.level = level(host, b.json);
       rb = reboots(host, b.json);
@@ -326,21 +194,6 @@ async function plan(row: Row): Promise<void> {
   if (row.state === "staged") row.reboot = "needed";
   else if (rb === undefined && !staged) row.reboot = "?";
   else if (rb || staged) row.reboot = (await inWindow(host)) ? "by itself" : "needed";
-}
-
-/** The briefs' errors, once per revision. */
-async function briefErrors(): Promise<void> {
-  for (const [rev, p] of briefs) {
-    const b = await p;
-    if (!b.err) continue;
-    indent(tail(b.err));
-    say(b.json ? `!! ${short(rev)} did not evaluate, so what main changes is unknown.` : `!! the brief against ${short(rev)} failed above.`);
-  }
-}
-
-function grid(cells: string[][]): void {
-  const widths = cells[0]!.map((_, i) => Math.max(...cells.map((c) => c[i]!.length)));
-  for (const c of cells) say(`   ${c.map((v, i) => v.padEnd(widths[i]!)).join("  ")}`.trimEnd());
 }
 
 /**
@@ -416,7 +269,7 @@ async function waitForCache(upgrading: Row[]): Promise<void> {
   const tops = await toplevels;
   if (!tops.hosts) {
     process.stderr.write(tops.err);
-    die(`could not evaluate ${flakeAt(main)}`);
+    die(`could not evaluate ${flakeAt(root, main)}`);
   }
   const path = (r: Row) => tops.hosts?.[r.host]?.toplevel ?? "";
   let missing = upgrading;
@@ -618,7 +471,7 @@ async function deployAll(hosts: string[], evaluated: number): Promise<void> {
   }
   say(`main is ${short(main)}; planning its deploy to ${hosts.join(" ")} (evaluated in ${took(since(evaluated))})`);
   await Promise.all(rows.map(plan));
-  await briefErrors();
+  await briefs!.errors();
 
   say();
   grid([
@@ -651,7 +504,6 @@ async function deployAll(hosts: string[], evaluated: number): Promise<void> {
 }
 
 async function fleetDeploy(argv: string[]): Promise<void> {
-  if (!key) die("FLEET_DEPLOY_KEY names no deploy key");
   let verb = "deploy";
   let asked = argv;
   if (["status", "hold", "release"].includes(argv[0] ?? "")) {
@@ -682,7 +534,7 @@ async function fleetDeploy(argv: string[]): Promise<void> {
     // main is deployed as main has it and each toplevel is the path their
     // upgrade asks the cache for.
     pis = await hostsOf(
-      flakeAt(main),
+      flakeAt(root, main),
       `
     at = c.config.system.autoUpgrade.dates;
     window = c.config.system.autoUpgrade.rebootWindow;
@@ -694,18 +546,25 @@ async function fleetDeploy(argv: string[]): Promise<void> {
   const at = (h: string) => String(pis[h]?.at ?? "");
   const order = Object.keys(pis).sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
 
-  for (const h of asked) {
-    if (!order.includes(h)) die(`${h} has no deploy login; only the Pis do (${order.join(" ")}). gate is deployed by hand.`);
+  const others = asked.filter((h) => !order.includes(h));
+  if (others.length && verb !== "deploy") die(`${others.join(" ")}: only the Pis have a deploy login (${order.join(" ")})`);
+  if (others.length) {
+    if (others.length < asked.length) {
+      die(`the Pis and ${others.join(" ")} deploy in separate runs, so nothing is deployed: fleet-deploy ${others.join(" ")}`);
+    }
+    await deployServers({ root, main, tmp, asked, answers });
+    return;
   }
+  if (!key) die("FLEET_DEPLOY_KEY names no deploy key");
   const hosts = asked.length ? order.filter((h) => asked.includes(h)) : order;
 
   if (verb === "deploy") {
-    deploying = hosts;
+    briefs = new Briefs(root, main, tmp, hosts);
     // The toplevels are most of evaluating main and wanted only at the cache
     // step, so they run beside the brief, whose side for main every revision
     // shares.
-    toplevels = evalHosts(flakeAt(main), "toplevel = c.config.system.build.toplevel.outPath;", hosts);
-    void side(main, hosts);
+    toplevels = evalHosts<Pi>(flakeAt(root, main), "toplevel = c.config.system.build.toplevel.outPath;", hosts);
+    void briefs.side(main);
   }
 
   // Loaded once, so the logins never stop to ask for its passphrase; BatchMode
@@ -735,6 +594,7 @@ function cleanup(): void {
 }
 
 function stop(status: number): never {
+  serversStopped();
   say();
   busy(".");
   table("stopped");
