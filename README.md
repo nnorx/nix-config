@@ -102,7 +102,7 @@ scripts/               What the apps run
 | [recovery.md](docs/recovery.md) | deploy-guard, generation rollback, the rescue USB |
 | [unifi.md](docs/unifi.md) | Controller, backups, adopting and re-adopting devices |
 | [home-assistant.md](docs/home-assistant.md) | First run, phones, adding integrations, upgrades |
-| [laptop.md](docs/laptop.md) | Installing forge, enabling Secure Boot, preparing for Windows |
+| [laptop.md](docs/laptop.md) | Installing forge, enabling Secure Boot, Windows dual boot |
 | [vault.md](docs/vault.md) | The NAS: firmware, install, Tang binding and drills |
 | [observability.md](docs/observability.md) | The metrics and alerting stack: what runs, access, and what to do when an alert fires |
 | [night-shift.md](docs/night-shift.md) | Agents on forge, and in a sandbox on the work Mac, working issues queued in Linear |

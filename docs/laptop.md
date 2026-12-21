@@ -2,8 +2,8 @@
 
 A Framework Laptop 16: Ryzen AI 9 HX 370, the RTX 5070 graphics module, 32 GB of
 RAM, and a 2 TB NVMe in the 2280 slot. NixOS owns that whole drive. The 2230 slot
-is kept for a Windows drive later, for the few games whose anti-cheat will not
-run under Proton.
+holds a Windows drive, for the few games whose anti-cheat will not run under
+Proton.
 
 Unlike every other host here, forge is not a server. It does not import
 `hosts/common`, runs no sshd, and rebuilds itself rather than being deployed to.
@@ -386,15 +386,21 @@ Not done yet: unlocking the disk from the TPM. Windows dbx updates change the
 PCR 7 measurement it would be sealed to, so it is better left until dual boot
 has settled.
 
-## Windows, later
+## Windows
 
-Windows goes on its own drive in the 2230 slot, installed with the 2 TB drive
-removed, so each OS has its own ESP and F12 chooses. Then:
+Windows has its own drive and ESP in the 2230 slot, installed with the 2 TB
+drive out; F12 chooses it. It keeps the hardware clock in UTC
+(`RealTimeIsUniversal`), Fast Startup off, random Wi-Fi addresses, so gate
+never takes it for forge, and BitLocker on the TPM, its recovery key in the
+password manager.
 
-- **Re-check the GPU bus IDs.** They can move, and a stale value makes offload
-  silently do nothing.
-- If the firmware forgot the NixOS entry, boot it from F12 and `nrb`. Put
-  NixOS back first in the boot order.
-- Microsoft can no longer update the KEK, since the platform key is ours.
-  sbctl enrolled its 2023 KEK, so dbx updates still apply.
-- Test kernel anti-cheat under our own platform key before relying on it.
+Lanzaboote writes no EFI variables, so when Windows or a missing drive drops
+NixOS from the boot order, restore it first:
+
+```bash
+sudo efibootmgr -c -d /dev/nvme0n1 -p 1 -L "Linux Boot Manager" \
+  -l '\EFI\systemd\systemd-bootx64.efi'
+```
+
+Our platform key stops Microsoft updating the KEK; sbctl enrolled its 2023
+KEK, so dbx updates still apply.

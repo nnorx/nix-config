@@ -12,14 +12,14 @@
     # from `lspci | grep -E "VGA|3D|Display"` on this machine, converted from
     # hex to decimal.
     #
-    # They are not stable. They move when expansion cards or NVMe drives
-    # change, so re-check them after the Windows drive goes into the 2230
-    # slot. The symptom of a stale value is offload quietly doing nothing.
+    # They are not stable: the Windows drive in the 2230 slot took a bus
+    # number ahead of both GPUs, and a change of drives or expansion cards
+    # can move them again. The symptom of a stale value is offload quietly
+    # doing nothing.
     prime = {
-      # Read 2026-09-24 with only the 2 TB drive installed: c2:00.0 and
-      # c1:00.0.
-      amdgpuBusId = "PCI:194:0:0";
-      nvidiaBusId = "PCI:193:0:0";
+      # Read with both drives installed: c3:00.0 and c2:00.0.
+      amdgpuBusId = "PCI:195:0:0";
+      nvidiaBusId = "PCI:194:0:0";
     };
 
     # Powers the dGPU fully off when nothing is using it. Offload mode only;
