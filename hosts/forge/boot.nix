@@ -20,8 +20,9 @@ in
     pkiBundle = "/var/lib/sbctl";
   };
 
-  # Lets NixOS register itself in the firmware boot order. That matters again
-  # once Windows is installed: its installer puts itself first.
+  # Lets systemd-boot register itself in the firmware boot order at install.
+  # Lanzaboote writes no EFI variables, so once it takes over, efibootmgr
+  # puts NixOS back first when Windows has not (docs/laptop.md, "Windows").
   boot.loader.efi.canTouchEfiVariables = true;
 
   # The default is unbounded. Lanzaboote reads this same value.

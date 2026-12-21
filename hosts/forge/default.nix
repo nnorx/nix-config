@@ -121,5 +121,6 @@
     git
     sbctl # Secure Boot keys; see boot.nix
     pciutils # lspci, for the PRIME bus IDs in graphics.nix
+    efibootmgr # the boot order beside Windows; see docs/laptop.md
   ];
 }
