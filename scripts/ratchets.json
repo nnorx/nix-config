@@ -1,13 +1,13 @@
 {
   "prose": 32873,
   "comments": {
-    "nix": 23.0,
-    "sh": 18.7
+    "nix": 22.9,
+    "sh": 17.6
   },
   "shell": {
     "default": 300,
     "allow": {
-      "tests/fleet-deploy/run.sh": 333
+      "tests/fleet-deploy/run.sh": 326
     }
   },
   "systemd": {
