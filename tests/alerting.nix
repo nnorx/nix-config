@@ -4,7 +4,8 @@
 # ntfy with its own priority, the watchdog reaches healthchecks.io and nothing
 # else does, the links sent are loopback, and an alert still firing is pushed
 # once, through evaluations, a flush of its group and a restart of each
-# service.
+# service. Beside them, the read of main's head that RevisionBehind judges by,
+# from a stand-in GitHub (./lib/github-stand-in.nix).
 #
 # `nix build .#checks.x86_64-linux.alerting`. It needs KVM, which forge's
 # daemon has; CI's vm-tests job runs it on pull requests. About 8 minutes,
@@ -19,6 +20,7 @@
 { net }:
 let
   collector = net.metricsCollector;
+  github = import ./lib/github-stand-in.nix;
 
   # Test values only: core5's own are in sops.
   topic = "test-topic";
@@ -83,6 +85,7 @@ in
       {
         imports = [
           sopsStub
+          github.client
           ../modules/alerting.nix
         ];
 
@@ -119,14 +122,16 @@ in
           ))
         ];
 
-        # baseline.nix's, which the module reads; nothing upgrades here.
-        system.autoUpgrade.flake = "git+ssh://git@github.com/nnorx/nix-config?ref=main";
-        # It would ask GitHub, which no VM reaches.
+        # The read of main's head runs as its user.
+        services.prometheus.exporters.node.enable = true;
+        # The test starts it.
         systemd.timers.fleet-main-revision.wantedBy = lib.mkForce [ ];
 
         networking.hosts.${nodes.internet.networking.primaryIPAddress} = hosts;
         security.pki.certificateFiles = [ "${nodes.internet.services.alert-receiver.certs}/ca.crt" ];
       };
+
+    github = github.node;
 
     # ntfy.sh and hc-ping.com, as one HTTPS server that writes down each
     # request.
@@ -197,6 +202,8 @@ in
     import json
     import time
 
+    ${github.script}
+
     collector = ${collector}
     start_all()
 
@@ -222,6 +229,41 @@ in
 
     def counts():
         return {name: len(pushes(name)) for name in ("TestCritical", "TestWarning", "TestInfo")}
+
+    first_commit = start_github()
+    add_deploy_key(collector.succeed("cat /var/lib/nix-config-key/id_ed25519.pub").strip())
+
+    def read_main():
+        collector.succeed("systemctl start fleet-main-revision.service")
+
+    def refused(why):
+        """A failed read, for the reason given, which leaves the last one in place."""
+        before = collector.succeed("cat /run/fleet-metrics/main.prom")
+        collector.fail("systemctl start fleet-main-revision.service")
+        collector.succeed(f"journalctl -u fleet-main-revision.service -I --no-pager | grep -F '{why}'")
+        assert collector.succeed("cat /run/fleet-metrics/main.prom") == before
+
+    def expect_head(commit_id):
+        collector.succeed(f"grep -qF 'revision=\"{commit_id}\"' /run/fleet-metrics/main.prom")
+
+    with subtest("main's head is read over ssh with the host's flake key, as node_exporter's user"):
+        read_main()
+        expect_head(first_commit)
+        user = collector.succeed("systemctl show -p User --value fleet-main-revision.service").strip()
+        assert user not in ("", "root"), user
+        collector.fail(f"runuser -u {user} -- cat /var/lib/nix-config-key/id_ed25519")
+
+    with subtest("the next read has a new commit"):
+        second_commit = commit("second")
+        read_main()
+        expect_head(second_commit)
+
+    with subtest("a refused key or another host key fails the read, and keeps the last"):
+        with key_withdrawn():
+            refused("Permission denied (publickey")
+        with another_host_key():
+            refused("Host key verification failed")
+        read_main()
 
     with subtest("vmalert and Alertmanager listen on loopback alone, and do not cluster"):
         listening = collector.succeed("ss -ltnuH")
