@@ -6,6 +6,8 @@
 #   $FD/<host>/countdown-late  how many status calls after the boot it starts counting
 #   $FD/<host>/staged           what its next boot runs
 #   $FD/<host>/down             how many more calls it is down for
+#   $FD/<host>/build-drops      the connection drops during its build, and it is
+#                               down for this many calls after
 #   $FD/<host>/built            what its build gives, if not main's toplevel
 #   $FD/<host>/comes-back-on    what it boots, if not what was staged
 #   $FD/<host>/fails-during     a unit that fails once main is running
@@ -49,25 +51,27 @@ case $command in
     [[ ! -e $h/countdown ]] || echo "countdown running now; 'deploy-guard confirm' cancels it"
     echo "running generation: 42"
     ;;
-  "nix build "*)
-    if [[ -e $h/build-fails ]]; then
-      echo "error: stand-in build failed" >&2
-      exit 1
-    fi
-    if [[ -e $h/built ]]; then cat "$h/built"; else jq -r --arg h "$host" '.[$h].toplevel' "$FD/servers.json"; fi
-    ;;
   "sudo deploy-guard confirm")
     [[ ! -e $h/confirm-fails ]] || exit 1
     rm -f "$h/armed" "$h/countdown"
     echo "Confirmed. No rollback pending."
     ;;
   *)
-    # The deploy's session: its steps in order, each exiting as its own
+    # The build's session, or the deploy's: its steps in order, each exiting as its own
     # `|| exit` says when its stand-in fails.
     IFS=';' read -ra steps <<<"$command"
     for step in "${steps[@]}"; do
       case $step in
         *"sudo -v"*) [[ ! -e $h/sudo-fails ]] || exit 9 ;;
+        *"sudo nix build "*)
+          if [[ -e $h/build-drops ]]; then
+            cp "$h/build-drops" "$h/down"
+            exit 255
+          fi
+          [[ ! -e $h/build-fails ]] || exit 15
+          if [[ -e $h/built ]]; then built=$(<"$h/built"); else built=$(jq -r --arg h "$host" '.[$h].toplevel' "$FD/servers.json"); fi
+          ;;
+        *'[ "$out" = '*) [[ $step == *"= '$built' ]"* ]] || exit 16 ;;
         *"systemctl start fleet-tang-binding"*) ;;
         *tang.prom*) [[ ! -e $h/tang-fails ]] || exit 11 ;;
         *"nixos-rebuild boot"*)

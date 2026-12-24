@@ -75,7 +75,7 @@ in
       };
     };
 
-  testScript = ''
+  testScript = { nodes, ... }: ''
     import json
 
     ${github.script}
@@ -155,6 +155,11 @@ in
         second = commit("second")
         agent("upgrade")
         assert fetched() == second
+
+    with subtest("root fetches an earlier commit of main by its id, as fleet-deploy has a server do"):
+        flake = "${nodes.machine.system.autoUpgrade.flake}"
+        out = machine.succeed(f"nix flake metadata --refresh --json '{flake}&rev={first}'")
+        assert json.loads(out)["locked"]["rev"] == first, out
 
     with subtest("a server with another host key is refused"):
         with another_host_key():
