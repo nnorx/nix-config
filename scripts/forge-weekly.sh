@@ -8,6 +8,11 @@
 #   forge-weekly ratchets       the caps lowered to main's measure, when one falls
 #   forge-weekly _after <job>   the unit's ExecStopPost: a push when the run failed
 #
+# The timers fire daily from each job's weekday to Sunday, and a job that has
+# finished this week stops at once. So a run that failed, or that forge slept
+# or shut down through, is made up the next day. To run one again, remove its
+# <job>.week in ~/.local/state/forge-weekly.
+#
 # Agents can write the checkout and its .git, so git runs there with no hooks
 # or fsmonitor, commit ids come from origin, and files are written by rename
 # into directories that are not links.
@@ -36,7 +41,7 @@ if [[ $job == _after ]]; then
   [[ $# -eq 2 ]] || usage
   job=$2
   if [[ ${SERVICE_RESULT:-success} != success ]]; then
-    push "$job failed. journalctl --user -u forge-weekly-$job on forge has the details."
+    push "$job failed, and is tried again daily until Sunday. journalctl --user -u forge-weekly-$job on forge has the details."
   fi
   exit 0
 fi
@@ -47,15 +52,30 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p -- "$state" "${clone%/*}"
 
-# The timer is persistent, so a run missed while forge slept starts the moment
-# it resumes, before Wi-Fi is back.
-for _ in {1..60}; do
-  getent hosts github.com >/dev/null && break
-  sleep 10
-done
+week=$(date +%G-W%V)
+if [[ $week == "$(cat -- "$state/$job.week" 2>/dev/null)" ]]; then
+  echo "Finished for $week already."
+  exit 0
+fi
 
-[[ -d $clone/.git ]] || git clone --quiet --no-checkout -- "$remote" "$clone"
-git -C "$clone" fetch --quiet origin main
+# finish: the run ended as it should, so the week needs no other. Called, not
+# trapped: a run cut short must not count.
+finish() {
+  printf '%s\n' "$week" >"$state/$job.week"
+}
+
+# The timer is persistent, so a run missed while forge slept starts the moment
+# it resumes, before Wi-Fi is back or as it drops: tried for 10 minutes, and no
+# try left hanging on a connection the sleep cut.
+fetch() {
+  [[ -d $clone/.git ]] || timeout 300 git clone --quiet --no-checkout -- "$remote" "$clone" || return
+  timeout 300 git -C "$clone" fetch --quiet origin main
+}
+for try in {1..20}; do
+  if fetch; then break; fi
+  if ((try == 20)); then exit 1; fi
+  sleep 30
+done
 main=$(git -C "$clone" rev-parse FETCH_HEAD)
 git -C "$clone" checkout --quiet --force -B "$job" "$main"
 git -C "$clone" clean --quiet -ffdx
@@ -89,6 +109,7 @@ check_last() {
   last=$(g -C "$repo" rev-parse --verify --quiet "refs/heads/$branch^{commit}") || return 0
   if [[ $last != "$(cat -- "$state/$job" 2>/dev/null)" ]]; then
     push "$branch has commits since it was made, so it is left as it is, and nothing new is made."
+    finish
     exit 0
   fi
 }
@@ -107,6 +128,7 @@ land() {
   if [[ -n $last ]]; then
     if [[ -e $tree ]] && ! g -C "$repo" worktree remove -- "$tree"; then
       push "$shown has uncommitted changes, so it is left as it is, and nothing new is made."
+      finish
       exit 0
     fi
     g -C "$repo" branch --quiet -D "$branch"
@@ -209,3 +231,4 @@ images() {
 }
 
 "$job"
+finish

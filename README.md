@@ -89,7 +89,7 @@ pkgs/                  night-shift, preflight, cve-scan, dns-top-domains
 tests/                 VM tests (tests/default.nix) and fixtures
 docs/                  Runbooks, see below
 scripts/               What the apps run
-.github/workflows/     Evaluation gate, binary cache builds, weekly lock bumps
+.github/workflows/     Evaluation gate, binary cache builds
 ```
 
 ## Runbooks
@@ -363,9 +363,6 @@ has them, and what to do when one fires.
 | `check.yml`, `vm-tests` | PR | Builds, and so runs, every NixOS VM test in the flake's `checks.x86_64-linux`, each on a runner of its own with KVM and reported as its own check, `vm-tests (<name>)`. `check` only evaluates them, so without this a change that breaks one merges green. A test whose inputs the PR leaves alone is copied from Cachix rather than run |
 | `cache.yml` | push to `main` | Builds every Pi's system closure on native aarch64 runners, pushes to Cachix |
 | `cache-vm-tests.yml` | push to `main` | Builds every VM test and pushes the results to Cachix, for `vm-tests` to copy. Separate from `cache.yml`, so a flaky test cannot turn the Pis' cache run red |
-| `update-flake.yml` | Mondays 12:00 UTC | Opens a PR bumping `flake.lock` |
-| `image-updates.yml` | Tuesdays 12:00 UTC | Keeps an `images` issue open while a pinned container image is behind its registry |
-| `ratchets.yml` | Wednesdays 12:00 UTC | Opens a PR lowering `scripts/ratchets.json`'s caps to main's measure |
 
 **Run `nix run .#preflight` before pushing.** It is what `check.yml` runs. Its
 verdict, `routine`, `review` or `be there` (merge only when someone can be home

@@ -44,6 +44,9 @@ step "cve-scan report rules"
 step "dns-top-domains"
 "$BASH" tests/dns-top-domains/run.sh
 
+step "forge-weekly"
+"$BASH" tests/forge-weekly/run.sh
+
 step "night-shift types"
 tsc -p pkgs/night-shift --typeRoots "$NIGHT_SHIFT_TYPES"
 

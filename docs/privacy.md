@@ -40,7 +40,7 @@ Privacy project.
 | forge | DNS away from home | Quad9, over TLS | Never plaintext |
 | forge | Wi-Fi and DHCP | The network joined | A MAC per network, no hostname ([laptop.md](laptop.md#network-identity)) |
 | forge | Steam, Plasma | Valve, KDE | |
-| GitHub Actions | CI, cache, lock bumps | GitHub, Cachix, registries | Vendor telemetry off |
+| GitHub Actions | CI, cache | GitHub, Cachix | Vendor telemetry off |
 
 ## Every NixOS host
 
@@ -199,7 +199,7 @@ private GitHub repo, at most a commit a day per job.
 
 **Container image pulls** (`modules/unifi.nix`). `mongo` from Docker Hub and
 `unifi-network-application` from lscr.io, pinned by digest, so pulled only
-when a pin moves. The weekly check for newer images runs on GitHub's runners.
+when a pin moves. forge checks the registries for newer images weekly.
 
 **UniFi.** The controller runs with a local admin, and Remote Management and
 Analytics are off in its settings ([unifi.md](unifi.md)). It checks Ubiquiti
