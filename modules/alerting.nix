@@ -81,18 +81,30 @@ let
     ];
   };
 
-  # main's head, for RevisionBehind. Read with git rather than GitHub's API:
-  # unauthenticated, the API allows an address 60 requests an hour, and the
-  # whole house shares that address with the night shift's own reads. A
-  # failed read leaves the last one in place, with its time.
+  # main's head, for RevisionBehind. Read as the upgrade reads it, over SSH
+  # with this host's flake key and GitHub's pinned host key. The ssh_config
+  # block in ./nix-config-key.nix is root's alone, so the settings are given
+  # here. A failed read leaves the last one in place, with its time.
   mainRevision = pkgs.writeShellApplication {
     name = "fleet-main-revision";
     runtimeInputs = with pkgs; [
       coreutils
       gitMinimal
+      openssh
     ];
     text = ''
-      line=$(timeout 60 git ls-remote https://github.com/${repo} HEAD)
+      export GIT_SSH_COMMAND="ssh -F /dev/null -i $CREDENTIALS_DIRECTORY/flake-key ${
+        lib.concatMapStringsSep " " (o: "-o ${o}") [
+          "IdentitiesOnly=yes"
+          "BatchMode=yes"
+          "UserKnownHostsFile=${pkgs.writeText "github-known-hosts" config.nixConfigKey.knownHosts}"
+          "GlobalKnownHostsFile=/dev/null"
+          "StrictHostKeyChecking=yes"
+          "HostKeyAlgorithms=ssh-ed25519"
+          "ConnectTimeout=30"
+        ]
+      }"
+      line=$(timeout 60 git ls-remote ssh://git@github.com/${repo} refs/heads/main)
       head=''${line%%[[:space:]]*}
       if ! [[ $head =~ ^[0-9a-f]{40}$ ]]; then
         echo "GitHub's answer is not a commit hash" >&2
@@ -114,6 +126,8 @@ let
   };
 in
 {
+  imports = [ ./nix-config-key.nix ];
+
   assertions = [
     {
       assertion = lib.hasPrefix flakePrefix upgradeFlake && lib.hasSuffix flakeSuffix upgradeFlake;
@@ -292,6 +306,10 @@ in
       ExecStart = lib.getExe mainRevision;
       # As modules/node-exporter.nix's facts, into the same directory.
       User = config.services.prometheus.exporters.node.user;
+      # The key is root's alone, and this unit gets a copy: reading main's head
+      # takes the same access as the upgrade, and the key opens this
+      # repository alone, read-only.
+      LoadCredential = "flake-key:${config.nixConfigKey.path}";
       RuntimeDirectory = baseNameOf textfileDir;
       RuntimeDirectoryMode = "0755";
       RuntimeDirectoryPreserve = true;
