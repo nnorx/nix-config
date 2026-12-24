@@ -36,6 +36,7 @@ in
 
       imports = [
         ../modules/deploy-agent.nix
+        ../modules/upgrade-retry.nix
         ../modules/host-status.nix
         github.client
       ];
@@ -186,6 +187,24 @@ in
         assert "stand-in upgrade failed on purpose" in out, out
         machine.succeed("rm /run/test/fail")
 
+    with subtest("the retry runs a failed upgrade again, and only a failed one"):
+        machine.succeed("systemctl is-failed --quiet nixos-upgrade.service")
+        before = upgrades()
+
+        # Not with the upgrade's timer stopped, which is how a rolled-back Pi
+        # is kept off main.
+        machine.succeed("systemctl stop nixos-upgrade.timer")
+        machine.succeed("systemctl start nixos-upgrade-retry.service")
+        machine.succeed("systemctl is-failed --quiet nixos-upgrade.service")
+        machine.succeed("systemctl start nixos-upgrade.timer")
+
+        machine.succeed("systemctl start nixos-upgrade-retry.service")
+        machine.wait_until_succeeds("systemctl show nixos-upgrade.service -p ActiveState --value | grep -qx inactive")
+        assert upgrades() == before + 1
+        machine.succeed("systemctl start nixos-upgrade-retry.service")
+        machine.fail("systemctl is-failed --quiet nixos-upgrade-retry.service")
+        machine.succeed("systemctl show nixos-upgrade.service -p ActiveState --value | grep -qx inactive")
+        assert upgrades() == before + 1
 
     with subtest("an upgrade already running is not waited on"):
         machine.succeed("touch /run/test/slow")

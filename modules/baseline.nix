@@ -26,7 +26,7 @@ in
       "--accept-flake-config"
 
       # Substitute or fail; never build on a Pi. A run that outruns cache.yml,
-      # which runs off the same push to main, fails and the next night retries.
+      # which runs off the same push to main, fails and is retried (upgrade-retry.nix).
       "--max-jobs"
       "0"
 

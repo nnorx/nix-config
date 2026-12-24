@@ -190,6 +190,7 @@ revision, root device, last upgrade and failed units.
 | `ArrayStateStale` | The array's state unwritten for 15 minutes | warning | `journalctl -u fleet-btrfs` on vault |
 | `TangBindingStale` | vault's binding no longer matches a Tang server | warning | Renew it, in vault.md |
 | `InterfaceErrors` | Link (not tunnel) errors in every 10 minutes for 30 | warning | Fleet dashboard, Network. Cable, port, driver |
+| `LinkFlapping` | A link to the switch, or gate's `wan`, dropped over 5 times in the hour | warning | Every host at once: the switch (unifi.md, "Device firmware"). One: its cable or port |
 | `RevisionBehind` | A Pi differs from main's head for 36 hours, `deployedByHand` hosts for 7 days | warning | `host-status`. On a Pi, `journalctl -u nixos-upgrade`; otherwise deploy it |
 | `RevisionCheckStale` | main's head unread for 6 hours | warning | `journalctl -u fleet-main-revision` on core5. `RevisionBehind` judges no host until it clears |
 | `WireGuardPeerSilent` | A peer has not connected in 90 days | info | Review it, or revoke it in `lib/wireguard-keys.nix` |

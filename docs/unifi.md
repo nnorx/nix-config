@@ -205,18 +205,22 @@ not a generation rollback, because the migrations are one-way.
 
 ## Device firmware
 
-Automatic device updates are off, deliberately. The Flex switch supplies PoE to
-all three Pis, so updating its firmware drops power to the entire DNS layer.
-That reboot is deferred, not avoided.
+**Keep "Device auto-update" off** (UniFi Devices > Device updates & settings).
+It is controller state, so check it after a restore. When a scheduled download
+fails, the switch restarts and is told to update again, dropping every wired
+link for the whole hour. `LinkFlapping` reports it;
+`/var/lib/unifi/config/logs/server.log` on core5 names the device.
 
-Do it on its own evening, with a client pointed at a public resolver first, and
-expect every Pi to hard-reset.
+The Flex switch also powers all three Pis, so update it on its own evening,
+with a client pointed at a public resolver first, and expect every Pi to
+hard-reset.
 
 **The devices cannot reach the internet.** gate drops everything out `wan`
 from `servers` that is not one of the fleet's hosts, NTP aside
 ([privacy.md](privacy.md#core5), "UniFi"). The controller still sees new
-firmware, from core5, but the device downloads the image from Ubiquiti
-itself, so an upgrade needs the chain flushed while it runs. On gate:
+firmware, from core5, and falls back to serving the device a copy of its own,
+but the switch has stalled on that copy, so an upgrade needs the chain flushed
+while it runs. On gate:
 
 ```bash
 sudo nft flush chain inet nixos-fw servers-egress   # the switch and AP can reach the internet
