@@ -3,9 +3,12 @@
 # the two, running the commit before main. ./stub-servers.sh stands in for
 # them.
 
+# Each server's system.autoUpgrade.flake.
+flake="git+ssh://git@github.com/nnorx/nix-config?ref=main"
+
 servers() {
-  jq -n --arg g "$(toplevel gate)" --arg v "$(toplevel vault)" \
-    '{gate: {toplevel: $g, tang: false}, vault: {toplevel: $v, tang: true}}' >"$c/servers.json"
+  jq -n --arg g "$(toplevel gate)" --arg v "$(toplevel vault)" --arg f "$flake" \
+    '{gate: {toplevel: $g, tang: false, flake: $f}, vault: {toplevel: $v, tang: true, flake: $f}}' >"$c/servers.json"
   for h in gate vault; do
     mkdir -p "$c/$h"
     echo "$old" >"$c/$h/revision"
@@ -36,11 +39,13 @@ t_server_switch() {
   servers
   run gate <<<y
   expect_status 0
-  expect_steps gate "sudo -v" "nixos-rebuild switch --flake 'github:nnorx/nix-config/$main#gate'"
+  expect_steps gate "sudo -v" \
+    "sudo nix build --no-link --print-out-paths --accept-flake-config '$flake&rev=$main#nixosConfigurations.gate.config.system.build.toplevel'" \
+    "= '$(toplevel gate)' ]" "nixos-rebuild switch --flake '$flake&rev=$main#gate'"
   grep -q 'deploy-guard arm' "$c/log" && fail "armed a plain switch"
   confirmed gate && fail "confirmed what was not armed"
-  # Here, main evaluates as fetched; only the server reads github:.
-  grep -q '^nix eval .*github:' "$c/log" && fail "main evaluated from github: here"
+  # Here, main evaluates as fetched, and nothing reads GitHub without a key.
+  grep -q 'github:' "$c/log" && fail "something read github:"
   expect_main gate
 }
 
@@ -49,7 +54,7 @@ t_server_firewall_arms_and_switches() {
   brief review gate firewall
   run gate <<<gate
   expect_status 0
-  expect_steps gate "deploy-guard arm 15" "nixos-rebuild switch"
+  expect_steps gate "nix build" "deploy-guard arm 15" "nixos-rebuild switch"
   confirmed gate || fail "not confirmed"
   expect_main gate
   expect_unarmed gate
@@ -71,7 +76,7 @@ t_server_boot_reboots_and_confirms() {
   brief review vault boot
   run vault <<<vault
   expect_status 0
-  expect_steps vault "systemctl start fleet-tang-binding" "tang.prom" "nixos-rebuild boot" "deploy-guard arm 15" "systemctl reboot"
+  expect_steps vault "nix build" "systemctl start fleet-tang-binding" "tang.prom" "nixos-rebuild boot" "deploy-guard arm 15" "systemctl reboot"
   expect_out "down; waiting"
   confirmed vault || fail "not confirmed"
   expect_main vault
@@ -158,15 +163,6 @@ t_server_tang_unanswered() {
   expect_unarmed vault
 }
 
-t_server_built_otherwise() {
-  servers
-  echo /nix/store/other >"$c/gate/built"
-  run gate <<<y
-  expect_status 1
-  expect_out "not $(toplevel gate) as evaluated here"
-  [[ $(sessions) == 0 ]] || fail "deployed what it did not evaluate"
-}
-
 t_server_armed_already() {
   servers
   touch "$c/gate/armed"
@@ -251,7 +247,7 @@ t_server_main_from_origin() {
   git -C "$c/checkout" commit --quiet --allow-empty -m local
   run gate <<<y
   expect_status 0
-  expect_steps gate "github:nnorx/nix-config/$main#gate"
+  expect_steps gate "&rev=$main#gate"
 }
 
 t_servers_and_pis_apart() {

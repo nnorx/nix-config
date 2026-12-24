@@ -12,28 +12,31 @@
 //      for the next boot, an arm and a reboot. With no brief, the reboot.
 //      One question for every server: y takes a plain switch, and anything
 //      armed wants the host's name typed.
-//   3. A build as the login's own user, which must give the toplevel
-//      evaluated here, so a build that fails has armed nothing.
-//   4. One `ssh -t` session for sudo: a host bound to Tang checks a server
-//      answers before it reboots, then the rebuild, the arm and the reboot.
+//   3. An `ssh -t` session in which root builds main from the host's own
+//      system.autoUpgrade.flake, at the commit, fetched with the host's own
+//      key as nrs does. It must give the toplevel evaluated here.
+//   4. Only then a second session, so a connection that drops during the
+//      build leaves nothing on the server that goes on to change it: a host
+//      bound to Tang checks a server answers before it reboots, then the
+//      rebuild, the arm and the reboot.
 //   5. A fresh login over the same name, main running with no newly failed
 //      units, and after a reboot the countdown running. Only then
-//      `deploy-guard confirm`, in a second session. Never on a timer: a
+//      `deploy-guard confirm`, in a session of its own. Never on a timer: a
 //      check that fails leaves the arm to roll the host back.
 //
 // Away from home, gate takes a plain switch alone. The others can take down
 // the tunnel the deploy runs over, and recovering from that needs someone
 // at the house.
 
-import { action as actionOf, Briefs, evalHosts, flakeAt, level, tail, type Action } from "./brief.ts";
+import { action as actionOf, Briefs, evalHosts, flakeAt, level, type Action } from "./brief.ts";
 import { Answers, die, Exit, Fatal, get, grid, Log, run, say, short, since, sleep, step, took, words, type Ran } from "./proc.ts";
 
-// What the servers build from: they have no checkout to evaluate, as forge does.
-const FLAKE = "github:nnorx/nix-config";
 /** The countdown every arm gets, in minutes. */
 const MINUTES = 15;
 
 interface Server {
+  /** Its system.autoUpgrade.flake, which its root fetches and builds. */
+  flake?: string;
   toplevel?: string;
   tang?: boolean;
 }
@@ -52,6 +55,8 @@ interface Row {
   /** The brief's areas that asked for the action. */
   why: string[];
   byName: boolean;
+  /** Its own flake at main, for its command lines. */
+  ref: string;
   /** Its root unlocks through Tang. */
   tang: boolean;
   go: boolean;
@@ -135,7 +140,7 @@ async function ask(due: Row[], answers: Answers): Promise<void> {
     const them = byName.length === 1 ? "it" : "them";
     say(`${byY.length ? "Add" : "Type"} ${byName.join(" ")} to deploy ${them}${byY.length ? " too" : ""}, since each is armed with deploy-guard, or has no brief.`);
   }
-  say("Each server asks for your sudo password there, and an armed one again to confirm.");
+  say("Each server asks for your sudo password there to build and again to deploy, and an armed one once more to confirm.");
   const answer = words(await answers.ask("Anything else deploys nothing. Go ahead? "));
   const known = new Set(["y", "Y", ...due.map((r) => r.host)]);
   if (!answer.length || answer.some((w) => !known.has(w))) {
@@ -218,10 +223,20 @@ async function answersAgain(row: Row): Promise<string> {
   }
 }
 
-/** The session's script, which exits with what stopped it. */
-function script(row: Row, main: string): string {
-  const ref = `${FLAKE}/${main}#${row.host}`;
-  const rebuild = (how: string) => `sudo nixos-rebuild ${how} --flake '${ref}' --accept-flake-config || exit ${how === "boot" ? 12 : 14}`;
+/** The build session's script, which changes nothing, and exits with what stopped it. */
+function buildScript({ host, ref }: Row, want: string): string {
+  const attr = `${ref}#nixosConfigurations.${host}.config.system.build.toplevel`;
+  return [
+    "sudo -v || exit 9",
+    `out=$(sudo nix build --no-link --print-out-paths --accept-flake-config '${attr}') || exit 15`,
+    `[ "$out" = '${want}' ] || exit 16`,
+  ].join("; ");
+}
+
+/** The deploy session's script, which exits with what stopped it. */
+function script(row: Row): string {
+  const { host, ref } = row;
+  const rebuild = (how: string) => `sudo nixos-rebuild ${how} --flake '${ref}#${host}' --accept-flake-config || exit ${how === "boot" ? 12 : 14}`;
   const arm = `sudo deploy-guard arm ${MINUTES} || exit 13`;
   const parts = ["sudo -v || exit 9"];
   if (row.action === "arm + boot + reboot") {
@@ -244,32 +259,32 @@ const failures: Record<number, string> = {
   10: "the Tang check did not run, so nothing was changed",
   11: "no Tang server answered with the keys the disk is bound to (docs/vault.md, Unlocking), so nothing was changed",
   12: "nixos-rebuild boot failed; nothing was armed",
+  15: "the build there failed, so nothing was changed",
+  16: "it built another system than main's as evaluated here, so nothing was changed",
 };
 
 async function deploy(row: Row, main: string, toplevels: Promise<{ hosts?: Record<string, Server>; err: string }>): Promise<void> {
   const { host, target, log } = row;
-  let t = performance.now();
   const tops = await toplevels;
   const want = tops.hosts?.[host]?.toplevel;
   if (!want) {
     process.stderr.write(tops.err);
     die(`could not evaluate ${host}'s system in main`);
   }
-  log.say("building main as your login there; nothing changes yet");
-  const attr = `${FLAKE}/${main}#nixosConfigurations.${host}.config.system.build.toplevel`;
-  const b = await quiet(7200, target, `nix build --no-link --print-out-paths --accept-flake-config '${attr}'`, { err: "keep" });
+  if (!/^\/nix\/store\/[a-z0-9]{32}-[A-Za-z0-9+._?=-]+$/.test(want)) die(`${want} is not a store path to put in a command line`);
+
+  log.say("building main there; nothing changes yet. Your sudo password there:");
+  let t = performance.now();
+  const b = await session(target, buildScript(row, want));
   row.ms.build = since(t);
-  if (b.status !== 0) {
-    log.indent(tail(b.stderr));
-    die(`the build on ${host} failed; nothing was changed`);
-  }
-  if (b.stdout.trim() !== want) die(`${host} built ${b.stdout.trim()}, not ${want} as evaluated here; nothing was changed`);
+  if (b.status === 255) die(`the connection to ${host} failed or dropped before its build was done; nothing was changed`);
+  if (b.status !== 0) die(failures[b.status] ?? `the build session on ${host} ended with ${b.status}; nothing was changed`);
   log.say(`built (${took(row.ms.build)})`);
 
-  log.say(`${row.action}${row.why.length ? ` (${row.why.join(", ")})` : ""}; your sudo password there:`);
+  log.say(`${row.action}${row.why.length ? ` (${row.why.join(", ")})` : ""}; your sudo password there again:`);
   t = performance.now();
   row.doing = `deploying (${row.action})`;
-  const s = await session(target, script(row, main));
+  const s = await session(target, script(row));
   row.ms.deploy = since(t);
   const failure = failures[s.status];
   if (failure) die(failure);
@@ -355,7 +370,7 @@ export async function deployServers(o: { root: string; main: string; tmp: string
   // main goes into command lines on the servers.
   if (!/^[0-9a-f]{40}$/.test(main)) die(`main is ${main}, not a commit id`);
   const keep = "!c.config.system.autoUpgrade.enable && c.config.systemd.services ? deploy-guard";
-  const found = await evalHosts<Server>(flakeAt(o.root, main), "tang = c.config.systemd.services ? fleet-tang-binding;", undefined, keep);
+  const found = await evalHosts<Server>(flakeAt(o.root, main), "tang = c.config.systemd.services ? fleet-tang-binding; flake = c.config.system.autoUpgrade.flake;", undefined, keep);
   if (!found.hosts) {
     process.stderr.write(found.err);
     die(`could not evaluate ${flakeAt(o.root, main)}`);
@@ -381,8 +396,9 @@ export async function deployServers(o: { root: string; main: string; tmp: string
   const width = Math.max(...hosts.map((h) => h.length));
   for (const host of hosts) {
     const target = host === "gate" && away ? "gate-vpn" : host;
-    const tang = found.hosts[host]?.tang === true;
-    rows.push({ host, target, log: new Log(`${host.padEnd(width)}  `), rev: "", before: "", action: "switch", why: [], byName: false, tang, go: false, ms: {} });
+    const { flake, tang } = found.hosts[host] ?? {};
+    if (!/^git\+ssh:\/\/[A-Za-z0-9@:/._-]+\?ref=[A-Za-z0-9._/-]+$/.test(flake ?? "")) die(`${host}'s system.autoUpgrade.flake is ${flake}, not a git+ssh flake on a branch`);
+    rows.push({ host, target, log: new Log(`${host.padEnd(width)}  `), rev: "", before: "", action: "switch", why: [], byName: false, ref: `${flake}&rev=${main}`, tang: tang === true, go: false, ms: {} });
   }
   say(`main is ${short(main)}; planning its deploy to ${hosts.join(" ")}${away ? ", from away, so gate is gate-vpn" : ""}`);
   await Promise.all(rows.map((r) => plan(r, briefs, main, away)));

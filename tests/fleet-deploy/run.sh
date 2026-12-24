@@ -134,6 +134,7 @@ case_() {
 source "$here/brief.sh"
 source "$here/plan.sh"
 source "$here/servers.sh"
+source "$here/servers-build.sh"
 
 t_routine() {
   run <<<y
