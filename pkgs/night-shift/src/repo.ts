@@ -102,7 +102,7 @@ export const tip = (repo: string, branch: string) =>
 export function discardStart(repo: string, worktree: string, branch: string, sha: string): string {
   if (tip(repo, branch) !== sha) return `\`${branch}\` is no longer at the commit it was made from.`;
   if (!onBranch(repo, worktree, branch)) return `it is no longer on \`${branch}\`.`;
-  let r = git(repo, "worktree", "remove", worktree);
+  let r = gitAt(repo, repo, "worktree", "remove", worktree);
   if (r.status !== 0) return `git would not remove it: ${(r.stdout + r.stderr).trim()}`;
   r = git(repo, "branch", "-D", branch);
   if (r.status !== 0) return `deleting \`${branch}\` failed: ${(r.stdout + r.stderr).trim()}`;

@@ -535,7 +535,7 @@ class Run {
 
   /** Work mode: undoes a start that ended before an agent ran. */
   discard(repo: string, worktree: string, branch: string, ident: string): void {
-    git(repo, "worktree", "remove", "--force", worktree);
+    gitAt(repo, repo, "worktree", "remove", "--force", worktree);
     git(repo, "branch", "-D", branch);
     rmSync(`${this.env.stateDir}/${ident}.settings`, { force: true });
   }
@@ -717,7 +717,7 @@ class Run {
           keep = `it has changes not committed:\n\`\`\`\n${dirty.split("\n").slice(0, 10).join("\n")}\n\`\`\``;
         } else {
           // --force for what setup and the sandbox left. Nothing else is uncommitted by now.
-          const r = git(s.repo, "worktree", "remove", "--force", s.worktree);
+          const r = gitAt(s.repo, s.repo, "worktree", "remove", "--force", s.worktree);
           if (r.status !== 0) keep = `git would not remove it: ${(r.stdout + r.stderr).trim()}`;
           else removed.push("its worktree");
         }

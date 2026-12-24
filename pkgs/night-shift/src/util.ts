@@ -40,7 +40,12 @@ export function git(dir: string, ...args: string[]): Ran {
   return run("git", ["-C", dir, ...args]);
 }
 
-/** git in an agent's worktree of repo, with repo's .git pinned (pin.ts); a failure when it is not one. */
+/**
+ * git in repo's main checkout or an agent's worktree of it, with repo's .git
+ * pinned (pin.ts); a failure when it is neither. Removing a worktree is run
+ * from repo this way too: git runs a status of its own inside the worktree,
+ * which inherits the pin.
+ */
 export function gitAt(repo: string, worktree: string, ...args: string[]): Ran {
   const p = pin(repo, worktree);
   if (!p) return { status: 1, stdout: "", stderr: `${worktree} is not a worktree of ${repo}`, missing: false };

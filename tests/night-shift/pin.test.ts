@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pin } from "../../pkgs/night-shift/src/pin.ts";
-import { onBranch } from "../../pkgs/night-shift/src/repo.ts";
+import { discardStart, onBranch } from "../../pkgs/night-shift/src/repo.ts";
 import { git, gitAt } from "../../pkgs/night-shift/src/util.ts";
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
@@ -60,6 +60,15 @@ for (const [name, plant] of [[".git file", plantGitFile], ["commondir", plantCom
     });
   });
 }
+
+test("discardStart: a worktree whose commondir leads to a planted config goes, and the plant never runs", () => {
+  scratch((d) => {
+    plantCommonDir(d);
+    assert.equal(discardStart(`${d}/repo`, `${d}/wt`, "topic", sh(`${d}/repo`, "rev-parse", "topic")), "");
+    assert.equal(existsSync(`${d}/wt`), false, "the worktree is still there");
+    assert.equal(existsSync(`${d}/planted`), false, "git worktree remove ran the planted fsmonitor");
+  });
+});
 
 test("pin: the main checkout and its worktree, nothing else", () => {
   scratch((d) => {
