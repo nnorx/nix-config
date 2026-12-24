@@ -515,6 +515,23 @@ in
           annotations.summary = "{{ $labels.device }} on {{ $labels.instance }} has counted receive or transmit errors for 30 minutes.";
         }
         {
+          # A link that keeps dropping. A drop and its return are 2 changes,
+          # so this is more than 5 drops in an hour. HostDown misses it, since
+          # the host answers in between. One push however many hosts it
+          # reaches: all of them is the switch, one is its cable or port.
+          #
+          # The fleet's ports on the switch, and gate's wan, which changed
+          # twice in their worst hour over 60 days to 2026-12-24. Not gate's
+          # port for a wired client, which counts 11 as that machine sleeps
+          # and wakes.
+          alert = "LinkFlapping";
+          expr = ''
+            sum by (instance, device) (increase(node_network_carrier_changes_total{job="node", device=~"end0|lan|lan0|wan"}[1h])) > 10
+          '';
+          labels.severity = "warning";
+          annotations.summary = "{{ $labels.device }} on {{ $labels.instance }} has lost its link more than 5 times in an hour.";
+        }
+        {
           # main's head unread for `headFresh` hours, which turns
           # RevisionBehind off. One failed read is a GitHub hiccup, which is
           # why fleet-main-revision is not in fleetAlerts; a dozen in a row is

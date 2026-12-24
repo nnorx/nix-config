@@ -878,6 +878,34 @@ let
       ];
     }
 
+    # core4's link drops and returns every 2 minutes from 10 minutes in, 8
+    # times. vault's does twice, a switch restarted by hand and once more. gate's
+    # port for a wired client changes as often as core4's, and is not judged.
+    {
+      interval = "1m";
+      input_series = [
+        (series "node_network_carrier_changes_total" (
+          node "core4" // { device = "end0"; }
+        ) "1x10 2+1x15 17x70")
+        (series "node_network_carrier_changes_total" (node "vault" // { device = "lan"; }) "1x10 3x10 5x75")
+        (series "node_network_carrier_changes_total" (
+          node "gate" // { device = "lan1"; }
+        ) "1x10 2+1x15 17x70")
+      ];
+      alert_rule_test = [
+        (expect "15m" "LinkFlapping" "fleet" [ ])
+        (expect "30m" "LinkFlapping" "fleet" [
+          {
+            instance = "core4";
+            device = "end0";
+            severity = "warning";
+            summary = "end0 on core4 has lost its link more than 5 times in an hour.";
+          }
+        ])
+        (expect "95m" "LinkFlapping" "fleet" [ ])
+      ];
+    }
+
     # DriveFailing, one drive for each way to fail, from 3 minutes in: a
     # critical warning (reliability degraded), a failed SMART verdict, spare
     # under the drive's threshold, and one new media error, which counts for

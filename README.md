@@ -71,6 +71,7 @@ modules/
   home-assistant-backup.nix  Its state, pushed off-box (core5 only)
   offbox-push.nix      Both pushes: newest backup, age-encrypted, to a private repo
   alerts.nix           Push notifications and heartbeats for the jobs above and upgrades
+  upgrade-retry.nix    Runs a Pi's nightly upgrade again if it failed
   metrics.nix          VictoriaMetrics and Grafana, scraping the fleet (core5 only)
   blackbox.nix         Its probes: resolvers, pings out, and the services over HTTPS and in public DNS
   dashboards.nix       Its Grafana dashboards, Fleet, DNS, DHCP and Alerting, in reading order
@@ -165,7 +166,8 @@ from main on GitHub, an hour apart and lifeline first, at the times
 in `hosts/common/pi.nix`. A change to the kernel, its modules or the initrd
 reboots the host, only inside the window in `modules/baseline.nix`; anything
 else is switched in place. Upgrades substitute from the cache or fail, and
-never compile on the host. gate and vault have no upgrade timer.
+never compile on the host. A failed run is tried again 15 and 30 minutes past
+the hour. gate and vault have no upgrade timer.
 
 Two consequences follow:
 

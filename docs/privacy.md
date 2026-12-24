@@ -212,8 +212,7 @@ behind core5's address. Anything else there is dropped out `wan` and counted
 in `servers-wan-dropped`, except NTP: the devices take time from a public
 pool and need a correct clock to verify firmware downloads. They reach the
 controller on `servers` itself, without crossing gate. A firmware upgrade
-downloads from Ubiquiti's CDN on the device, so it needs the chain flushed
-while it runs ([unifi.md](unifi.md), "Device firmware"). On gate:
+needs the chain flushed ([unifi.md](unifi.md), "Device firmware"). On gate:
 
 ```
 sudo nft list counter inet nixos-fw servers-wan-dropped   # what is being refused

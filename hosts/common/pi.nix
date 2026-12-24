@@ -7,15 +7,20 @@
 # Upgrades are switched on here because this file is imported by the Pis and
 # by nothing else. modules/baseline.nix holds the shared settings, and why gate
 # must not have them.
-{ lib, hostname, ... }:
+{
+  config,
+  lib,
+  hostname,
+  ...
+}:
 let
   # An hour apart, because `randomizedDelaySec` defaults to "0": on one shared
   # time every Pi upgrades at once, and a kernel bump reboots both resolvers
   # together, which is a house-wide DNS outage.
   #
   # The gap is between starts, not reboots. A host reboots a minute after its
-  # own run finishes, so a run over an hour could still land beside the next
-  # one; a substitute-only run takes minutes. Which resolver goes first is
+  # own run finishes, so a last retry (below) over half an hour could still
+  # land beside the next one; a substitute-only run takes minutes. Which resolver goes first is
   # arbitrary, since Kea hands clients both. core5 serves no DNS and goes last.
   #
   # This is not a canary. Nobody is awake to notice the first host failing
@@ -26,11 +31,23 @@ let
     core4 = "04:00";
     core5 = "05:00";
   };
+
+  # When a failed run is tried again, in minutes past the hour it started.
+  # The last leaves half an hour to finish and reboot before the next Pi's
+  # turn, and before the reboot window closes on core5. The longest run in the
+  # month to 2026-12-24 took 5 minutes.
+  retryMinutes = [
+    "15"
+    "30"
+  ];
 in
 {
   # Starting the upgrade by day, for forge's fleet-deploy. Here for the same
   # reason the upgrade is: gate and vault deploy through a login with sudo.
-  imports = [ ../../modules/deploy-agent.nix ];
+  imports = [
+    ../../modules/deploy-agent.nix
+    ../../modules/upgrade-retry.nix
+  ];
 
   # mkDefault, like everything else in this file, so a Pi can stay manual
   # during a migration with a plain `enable = false` rather than mkForce.
@@ -45,6 +62,13 @@ in
         upgradeTimes, keeping it an hour from any other resolver.
       '')
     );
+  };
+
+  systemd.timers.nixos-upgrade-retry = lib.mkIf config.system.autoUpgrade.enable {
+    wantedBy = [ "timers.target" ];
+    timerConfig.OnCalendar = map (
+      minute: "${lib.removeSuffix ":00" upgradeTimes.${hostname}}:${minute}"
+    ) retryMinutes;
   };
 
   # Pi 3/4 use U-Boot/extlinux; the Pi 5 overrides this via nixos-raspberrypi

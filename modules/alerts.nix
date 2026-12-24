@@ -34,8 +34,8 @@
 # as it does for any declared secret its file lacks (modules/sops-assertions.nix).
 #
 # A failed upgrade notifies at default priority rather than high. It can fail
-# by design, when it starts before cache.yml has finished, and it retries the
-# next night; a night with no successful upgrade still alerts from
+# by design, when it starts before cache.yml has finished, and it is retried
+# twice that night (modules/upgrade-retry.nix); a night with no successful upgrade still alerts from
 # healthchecks.io.
 {
   config,
