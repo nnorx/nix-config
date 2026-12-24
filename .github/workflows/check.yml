@@ -1,10 +1,9 @@
 name: Check
 
 # Pull requests, and main once they merge. A push trigger on every branch ran
-# preflight twice for each pull request from a branch in this repo, the weekly
-# flake.lock bump's included, to the same verdict. pr-handoff pushes a branch
-# and opens its pull request in one run, so no branch waits on a push run to
-# be checked.
+# preflight twice for each pull request from a branch in this repo, to the same
+# verdict. pr-handoff pushes a branch and opens its pull request in one run, so
+# no branch waits on a push run to be checked.
 on:
   push:
     branches: [main]
@@ -21,7 +20,7 @@ permissions:
 # vendor by default, debug lines included. GitHub masks secrets only in the
 # workflow log, so whatever an action logs reaches that endpoint unmasked.
 # Nothing secret is logged today, but that rests on upstream code, and the
-# other workflows hold the Cachix and flake-update tokens. Off everywhere, so
+# other workflows hold the Cachix token. Off everywhere, so
 # no workflow is the exception. `diagnostic-endpoint: ""` on the installer
 # step turns off the installer binary's separate report.
 env:

@@ -197,7 +197,8 @@ then delete it or rename it back.
 
 Timers in `hosts/forge/weekly.nix` work on a clone of main, and push what
 they leave. Branches, named as their timer, are worktrees in
-`.claude/worktrees/`, replaced weekly while untouched.
+`.claude/worktrees/`, replaced weekly while untouched. A run that fails or is
+cut short is made up the next day, until Sunday.
 
 - `forge-weekly-flake`, Mondays: `flake.lock` updated, with preflight's verdict.
 - `forge-weekly-images`, Tuesdays: a draft while a pinned image is behind.

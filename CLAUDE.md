@@ -70,8 +70,8 @@ runbooks: read the one for a host before changing it.
   addresses and hostnames in logs before showing them.
 - Public text describes the design, never an open gap. Docs, comments, commit
   messages, PR bodies and `.git/pr-handoff/` files say how a thing is meant to
-  work, and name a credential by what it is for ("opens the weekly flake-update
-  pull request"). They leave out what is weak now: current protection or
+  work, and name a credential by what it is for ("pushes the fleet's
+  binary cache"). They leave out what is weak now: current protection or
   permission settings, what a token, session or file could be used for today,
   which way in is easiest, and "today X is not protected" phrasing. A gap found
   while working goes in `.git/linear-comments/comment-<id>.md`, which is never
@@ -211,6 +211,6 @@ Prose is cheap to write and costly to read, and Nick reads it. Keep it short.
   state in `jq`, moves to TypeScript on Node. Shell inline in a Nix string
   counts.
 - The ratchets cap prose words, comment density, shell length and listeners'
-  systemd exposure. Lowering a cap is the weekly `ratchets.yml` job's, on main:
+  systemd exposure. Lowering a cap is forge's weekly job's, on main:
   a change leaves it alone. Raising one is Nick's call: say so in the PR body.
   A unit the run says has no cap goes in at its score.

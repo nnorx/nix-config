@@ -11,7 +11,7 @@
 #             own cap, so a new host joins with its sshd.service.
 #
 # --tighten lowers each cap to the tree's measure, and drops a script's own cap
-# once it fits the default; the weekly ratchets workflow runs it on main.
+# once it fits the default; forge's weekly job runs it on main.
 # --base <rev> adds each prose, comment and shell measure's change since <rev>.
 # --rev <rev> measures a commit, not the working tree.
 # RATCHETS_CAPS and RATCHETS_STAND_INS are scripts/test-ratchets-systemd.sh's.
@@ -171,5 +171,5 @@ if ! $tighten && content "$caps" | jq -e --argjson m "$measured" '
     or any($c.shell.allow | to_entries[]; .value > ($m.shell[.key] // 0))
     or any($m.systemd | to_entries[]; .value < $c.systemd[.key])
 ' >/dev/null; then
-  echo "ratchets: below a cap. The weekly ratchets workflow lowers it on main: leave it here."
+  echo "ratchets: below a cap. forge's weekly job lowers it on main: leave it here."
 fi

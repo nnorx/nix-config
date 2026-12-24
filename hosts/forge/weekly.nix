@@ -17,7 +17,6 @@ let
       pkgs.coreutils
       pkgs.curl
       pkgs.gawk
-      pkgs.getent
       pkgs.git
       pkgs.gnugrep
       pkgs.gnused
@@ -29,21 +28,22 @@ let
     excludeShellChecks = [ "SC2016" ];
     text = builtins.readFile ../../scripts/forge-weekly.sh;
   };
-  # Each evaluates every host, so when a missed week catches up at boot they
-  # run in this order rather than at once, and before cve-scan.
+  # From each job's weekday to Sunday, and the script stops once it has
+  # finished this week. Each evaluates every host, so when several are due at
+  # once they run in this order, and before cve-scan.
   jobs = {
     flake = {
-      on = "Mon 12:00";
+      on = "Mon..Sun 12:00";
       what = "Update flake.lock on a branch, with preflight's verdict";
     };
     images = {
-      on = "Tue 12:00";
+      on = "Tue..Sun 12:00";
       what = "Draft an issue while a pinned container image is behind";
       after = [ "forge-weekly-flake.service" ];
       before = [ "cve-scan.service" ];
     };
     ratchets = {
-      on = "Wed 12:00";
+      on = "Wed..Sun 12:00";
       what = "Lower the ratchets' caps to main's measure on a branch";
       after = [ "forge-weekly-images.service" ];
     };
