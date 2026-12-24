@@ -12,12 +12,17 @@
   nodejs_24,
   deployKey,
   serverKey,
+  # The nix-config main checkout it runs in (src/main.ts).
+  repo,
 }:
 let
   src = lib.fileset.toSource {
-    root = ./.;
+    # Rooted at pkgs/, for night-shift's pin.ts.
+    root = ../.;
     fileset = lib.fileset.unions [
       ./package.json
+      ../night-shift/package.json
+      ../night-shift/src/pin.ts
       ./src
     ];
   };
@@ -37,7 +42,8 @@ writeShellApplication {
   runtimeEnv = {
     FLEET_DEPLOY_KEY = deployKey;
     FLEET_DEPLOY_SERVER_KEY = serverKey;
+    FLEET_DEPLOY_REPO = repo;
   };
-  text = ''exec node ${src}/src/main.ts "$@"'';
+  text = ''exec node ${src}/fleet-deploy/src/main.ts "$@"'';
   meta.platforms = lib.platforms.linux;
 }

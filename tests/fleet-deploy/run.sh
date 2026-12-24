@@ -62,9 +62,10 @@ pis=(lifeline core4 core5)
 toplevel() { printf '/nix/store/%-32s-nixos-system-%s' "$1" "$1" | tr ' ' x; }
 hash() { toplevel "$1" | cut -c12-43; }
 
-c="" status=0
+c="" from="" status=0
 begin() {
   c=$work/$1
+  from=""
   mkdir -p "$c"
   git clone --quiet "$origin" "$c/checkout"
   echo "$main" >"$c/main"
@@ -100,7 +101,7 @@ brief() {
 # in $c/out and its exit code in $status.
 run() {
   status=0
-  (cd "$c/checkout" && FD=$c FLEET_DEPLOY_KEY=$c/key FLEET_DEPLOY_SERVER_KEY=$c/key PATH=$bin:$PATH \
+  (cd "${from:-$c/checkout}" && FD=$c FLEET_DEPLOY_REPO=$c/checkout FLEET_DEPLOY_KEY=$c/key FLEET_DEPLOY_SERVER_KEY=$c/key PATH=$bin:$PATH \
     node "$script" "$@") >"$c/out" 2>&1 || status=$?
 }
 
@@ -308,12 +309,14 @@ t_hold_needs_no_fetch() {
 
 t_outside_checkout() {
   status=0
-  (cd "$c" && FD=$c FLEET_DEPLOY_KEY=$c/key PATH=$bin:$PATH \
+  (cd "$c" && FD=$c FLEET_DEPLOY_REPO=$c/checkout FLEET_DEPLOY_KEY=$c/key PATH=$bin:$PATH \
     node "$script") >"$c/out" 2>&1 || status=$?
   expect_status 64
   [[ -s $c/log ]] && fail "acted outside a checkout"
   true
 }
+
+source "$here/pin.sh"
 
 for t in $(declare -F | awk '$3 ~ /^t_/ { print $3 }'); do
   case_ "${t#t_}" "$t"

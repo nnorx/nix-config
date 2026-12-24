@@ -4,7 +4,8 @@
 import { lstatSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
-import { die, Exit, Fatal, maybe, must, mustShow, onPath, page, say, shown, tryRun, Tty } from "./proc.ts";
+import { die, Exit, Fatal, maybe, must, mustShow, onPath, page, say, shown, shownWith, tryRun, Tty } from "./proc.ts";
+import { checkoutAround, GIT_LOCATION, type Pin, pin, pinnedEnv } from "../../night-shift/src/pin.ts";
 import { bold, dim, rule, yellow } from "../../night-shift/src/style.ts";
 import { checkCommits, type Flag, type Handoff, lfsconfigMoved, plain, readHandoff, show, showChecks, showFlags, watched } from "./review.ts";
 import { waitForChecks } from "./wait.ts";
@@ -27,6 +28,34 @@ const USAGE = `usage: pr-handoff [--base <branch>] [--force-with-lease]
 class Usage extends Error {}
 
 const short = (sha: string) => sha.slice(0, 7);
+
+/** The main checkout of the repository this run works in, one PR_HANDOFF_REPOS names. */
+let trusted = "";
+
+/**
+ * The checkout or worktree around dir, pinned to one of the repositories
+ * PR_HANDOFF_REPOS names (home/pr-handoff.nix), or the run ends. Every git and
+ * gh run here inherits it, so none reads a config an agent's worktree points
+ * at (night-shift's pin.ts).
+ */
+function pinHere(dir: string): Pin {
+  const top = checkoutAround(dir) ?? die("not in a git checkout");
+  const repos = (process.env.PR_HANDOFF_REPOS ?? "").split(":").filter(Boolean);
+  for (const repo of repos) {
+    const p = pin(repo, top);
+    if (p) {
+      trusted = repo;
+      return p;
+    }
+  }
+  return die(`${top} is not a checkout or worktree of ${repos.join(", ") || "any repository"}, which PR_HANDOFF_REPOS names (home/pr-handoff.nix)`);
+}
+
+/** The environment for git in dir, another worktree of this repository, or undefined if it is not one. */
+function envAt(dir: string): NodeJS.ProcessEnv | undefined {
+  const p = pin(trusted, dir);
+  return p && pinnedEnv(p);
+}
 
 // The terminal, opened at the first question and held for the run, so a file
 // standing in for it is read on from one question to the next.
@@ -330,8 +359,6 @@ function worktrees(): Tree[] {
 
 /** Where the merged branch is left, and whether it goes with the merge. */
 interface Leftover {
-  /** The main checkout, which git runs from once the worktree is gone. */
-  main: string;
   /** The linked worktree with the branch out. */
   tree?: string;
   /** Why the worktree and branch stay, or "" when they go. */
@@ -349,7 +376,7 @@ interface Leftover {
  */
 function leftover(branch: string, tip: string): Leftover {
   const trees = worktrees();
-  const l: Leftover = { main: trees[0]?.path ?? "", keep: "", force: false, prune: false };
+  const l: Leftover = { keep: "", force: false, prune: false };
   const t = trees.find((x) => x.branch === `refs/heads/${branch}`);
   if (!t) return l;
   if (t.flags.includes("prunable")) return { ...l, prune: true };
@@ -358,9 +385,11 @@ function leftover(branch: string, tip: string): Leftover {
   if (t === trees[0]) return { ...l, tree: undefined, keep: "it is checked out in the main checkout." };
   if (t.flags.includes("locked")) return { ...l, keep: "its worktree is locked." };
   if (t.head !== tip) return { ...l, keep: `it is at ${short(t.head)}, and the PR merged ${short(tip)}.` };
+  const env = envAt(t.path);
+  if (!env) return { ...l, tree: undefined, keep: "git's record of its worktree does not lead back to it." };
   // Paths quoted whatever the repo's config says, so none reaches the
-  // terminal raw, and no fsmonitor command run: agents write that config.
-  const st = tryRun("git", ["-c", "core.quotePath=true", "-c", "core.fsmonitor=false", "-C", t.path, "status", "--porcelain", "--untracked-files=all"]);
+  // terminal raw, and no fsmonitor command run.
+  const st = tryRun("git", ["-c", "core.quotePath=true", "-c", "core.fsmonitor=false", "-C", t.path, "status", "--porcelain", "--untracked-files=all"], { env });
   const dirty: string[] = [];
   for (const x of st.stdout.toString("utf8").split("\n").filter(Boolean)) {
     if (x.startsWith("?? ") && placeholder(`${t.path}/${x.slice(3)}`)) l.force = true;
@@ -389,13 +418,15 @@ function tidy(branch: string, tip: string, named: string | undefined): void {
     return;
   }
   if (l.tree) {
-    if (shown("git", "-C", l.main, "worktree", "remove", ...(l.force ? ["--force"] : []), l.tree) !== 0) {
+    const main = pin(trusted, trusted)!;
+    if (shownWith(pinnedEnv(main), "git", "-C", trusted, "worktree", "remove", ...(l.force ? ["--force"] : []), l.tree) !== 0) {
       say(yellow(`${l.tree} was not removed, so ${branch} stays.`));
       return;
     }
     say(`Removed ${l.tree}`);
-    // The shell's directory, maybe, and so this process's.
-    process.chdir(l.main);
+    // The shell's directory, maybe, and so this process's, and the pin's.
+    process.chdir(trusted);
+    Object.assign(process.env, main);
   } else if (l.prune) {
     shown("git", "worktree", "prune");
   }
@@ -424,8 +455,12 @@ function fastForward(base: string): void {
   const out = blocks.find((b) => b.split("\n").includes(`branch refs/heads/${base}`));
   const wt = out && /^worktree (.*)$/m.exec(out)?.[1];
   if (!wt) return;
-  if (shown("git", "-C", wt, "pull", "--ff-only", "--quiet", "origin", base) === 0) {
-    say(`${base} in ${wt} is now ${maybe("git", "-C", wt, "log", "--oneline", "-1")}`);
+  const env = envAt(wt);
+  if (!env) {
+    say(yellow(`${base} in ${wt} was left alone: git's record of that worktree does not lead back to it.`));
+  } else if (shownWith(env, "git", "-C", wt, "pull", "--ff-only", "--quiet", "origin", base) === 0) {
+    const now = tryRun("git", ["-C", wt, "log", "--oneline", "-1"], { env }).stdout.toString("utf8").trim();
+    say(`${base} in ${wt} is now ${now}`);
   } else {
     say(yellow(`${base} in ${wt} did not fast-forward; pull it by hand.`));
   }
@@ -447,6 +482,9 @@ async function main(argv: string[]): Promise<void> {
 
   const [cmd, ...rest] = argv;
   if (cmd === "-h" || cmd === "--help") throw new Usage();
+  const here = pinHere(process.cwd());
+  for (const k of GIT_LOCATION) delete process.env[k];
+  Object.assign(process.env, here);
   if (cmd === "gitlens") {
     if (rest.length > 1) throw new Usage();
     if (!gitlens(rest[0] ?? defaultBranch(), "HEAD")) throw new Exit(1);

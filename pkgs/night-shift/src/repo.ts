@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, renameSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { commonDir, git, run } from "./util.ts";
+import { commonDir, git, gitAt, run } from "./util.ts";
 
 export function resultPath(repo: string, ident: string): string {
   return `${commonDir(repo) ?? `${repo}/.git`}/night-shift/${ident}.md`;
@@ -90,7 +90,6 @@ export function addWorktree(repo: string, branch: string, worktree: string, base
     .status === 0;
 }
 
-const head = (dir: string) => git(dir, "symbolic-ref", "--quiet", "HEAD").stdout.trim();
 export const tip = (repo: string, branch: string) =>
   git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`).stdout.trim();
 
@@ -102,16 +101,16 @@ export const tip = (repo: string, branch: string) =>
  */
 export function discardStart(repo: string, worktree: string, branch: string, sha: string): string {
   if (tip(repo, branch) !== sha) return `\`${branch}\` is no longer at the commit it was made from.`;
-  if (!onBranch(worktree, branch)) return `it is no longer on \`${branch}\`.`;
-  let r = git(repo, "worktree", "remove", worktree);
+  if (!onBranch(repo, worktree, branch)) return `it is no longer on \`${branch}\`.`;
+  let r = gitAt(repo, repo, "worktree", "remove", worktree);
   if (r.status !== 0) return `git would not remove it: ${(r.stdout + r.stderr).trim()}`;
   r = git(repo, "branch", "-D", branch);
   if (r.status !== 0) return `deleting \`${branch}\` failed: ${(r.stdout + r.stderr).trim()}`;
   return "";
 }
 
-export function onBranch(worktree: string, branch: string): boolean {
-  return head(worktree) === `refs/heads/${branch}`;
+export function onBranch(repo: string, worktree: string, branch: string): boolean {
+  return gitAt(repo, worktree, "symbolic-ref", "--quiet", "HEAD").stdout.trim() === `refs/heads/${branch}`;
 }
 
 /** The GitHub repository behind origin, as owner/name. */

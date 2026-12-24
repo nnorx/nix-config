@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { die, maybe, say, tryRun } from "./proc.ts";
 import type { Flag } from "./review.ts";
+import { unpinnedEnv } from "../../night-shift/src/pin.ts";
 import { dim, green, red, rule } from "../../night-shift/src/style.ts";
 
 // The merge gate: checks a pull request passes on this machine before
@@ -42,7 +43,8 @@ export class Gate {
     const url = maybe("git", "remote", "get-url", "origin") || die("origin has no URL to fetch the PR's head from");
     const dir = mkdtempSync(`${tmpdir()}/pr-handoff-gate.`);
     try {
-      const git = (...args: string[]) => tryRun("git", ["-C", dir, ...args]);
+      // Not the checkout's pin (main.ts): this clone is a repository of its own.
+      const git = (...args: string[]) => tryRun("git", ["-C", dir, ...args], { env: unpinnedEnv() });
       // Into refs, so the base's history is there for merge-base and preflight.
       if (git("init", "--quiet").status !== 0 ||
         git("fetch", "--quiet", "--no-tags", "--end-of-options", url,
@@ -81,6 +83,7 @@ export class Gate {
     process.on("SIGINT", hold);
     const r = spawnSync("nix", ["run", ".#merge-gate", "--", "--base", this.from], {
       cwd: this.dir,
+      env: unpinnedEnv(),
       stdio: ["ignore", "inherit", "inherit"],
     });
     process.off("SIGINT", hold);

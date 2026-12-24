@@ -18,6 +18,12 @@
       gated = lib.optional (
         pkgs.stdenv.hostPlatform.system == "x86_64-linux"
       ) "github.com/nnorx/nix-config";
+      # Named here, not found on disk: a session can create a repository
+      # under ~/projects, and a worktree's own files are its agent's to write.
+      repos = map (name: "${config.home.homeDirectory}/projects/${name}") [
+        "nix-config"
+        "claude-plugins"
+      ];
     })
   ];
 
